@@ -298,4 +298,4 @@ the real-world check.
 | ink / topo diagnostic | `GC_XFORM=erase|topo|clean|topo_clean training/eval/usgs_diag.py name=weights.pt` |
 | layered dataset | `training/build_layers.py 400` |
 | separator (CPU) | `training/train_separator.py` |
-| training runs | `training/kaggle/*.ipynb` (one notebook per run of § 3: `georas2vec-mix-test`, `-joint`, `-ft07`, `-seed`, `-film`, `-film2`; v0.8 = `georas2vec-layers`) |
+| training runs | `training/kaggle/` (v0.8 = `georas2vec-layers`, its refinement = `georas2vec-refine`); runs that were not adopted (§ 3) are in `training/kaggle/archive/`: `georas2vec-finetune`, `-full`, `-mix-test`, `-joint`, `-ft07`, `-seed`, `-film`, `-film2` |
