@@ -1,6 +1,6 @@
 """Script d'entraînement unifié GeoRas2Vec v2 (compatible CPU pour validation et GPU RunPod/Kaggle).
 
-Points clés vs v0.8 (`training/train.py` et `georas2vec-layers.ipynb`) :
+Points clés vs v0.8 (`training/train.py` et `v0.8.ipynb`) :
 - Utilise `GeoRas2VecV2` (séparateur global Self-Attention multi-label + tête auxiliaire frontières)
   et `GeoRas2VecLossV2` (masque `has_fault_gt`, pondération petites unités, OHEM sur coupures).
 - Entraînement en 2 phases :

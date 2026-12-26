@@ -146,7 +146,7 @@ Orchestrateur central (661 lignes) divisé en 6 étapes :
 | [`training/train_code_reader.py`](../../training/train_code_reader.py) | Entraînement CRNN + CTC | 14 000 pas, batch 64, 100 % synthétique (60 % GMNA, 15 % autres, 25 % aléatoire). |
 | [`training/usgs_cmp.py`](../../training/usgs_cmp.py) & [`training/brgm_test.py`](../../training/brgm_test.py) | Benchmarks gelés officiels | Évaluent la chaîne publiée (fusion multi-échelle + failles vectorisées) sur 78 tuiles USGS et 3 fenêtres BRGM Calvados. |
 | `training/eval/*.py` (18 scripts) | Bancs d'évaluation & entraînement méta-modèles | `prop_train.py`, `rank_swatch.py`, `water_train.py`, `usgs_diag.py`, `small_diag.py`, `split_post.py`, `fault_bench.py`, `scale_bench.py`, `fuse_bench.py`, `e2e_real.py`, `e2e_region.py`, `e2e_zone.py`, `naming_bench.py`, `naming_eval.py`, `naming_v08_test.py`, `bench_auto.py`, `prop_cache.py`, `seg_cache.py`. |
-| `training/kaggle/*.ipynb` et `training/kaggle/archive/*.ipynb` (10 notebooks) | Expériences GPU Kaggle T4 | `georas2vec-layers.ipynb` (v0.8 publiée), `georas2vec-refine.ipynb` (affinage BRGM) ; essais non retenus dans `archive/` : `-finetune`, `-full`, `-joint`, `-ft07`, `-seed`, `-film`, `-film2`, `-mix-test`. |
+| `training/kaggle/*.ipynb` et `training/kaggle/archive/*.ipynb` (10 notebooks) | Expériences GPU Kaggle T4 | `v0.8.ipynb` (v0.8 publiée), `v0.8-plus.ipynb` (affinage BRGM) ; essais non retenus dans `archive/` : `-finetune`, `-full`, `-joint`, `-ft07`, `-seed`, `-film`, `-film2`, `-mix-test`. |
 
 ---
 
