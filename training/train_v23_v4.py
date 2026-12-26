@@ -183,24 +183,54 @@ def _read_parquet_rows(path, max_rows=None):
     return rows
 
 
-def download_v4_shards(hf_repo, data_dir: Path, max_train_shards=None):
-    from huggingface_hub import HfApi, hf_hub_download
+def download_v4_shards(hf_repo, data_dir: Path, max_train_shards=None, dl_workers=8):
+    from concurrent.futures import ThreadPoolExecutor
+    from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
+    t0 = time.time()
     tok = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_WRITE_TOKEN")
-    api = HfApi(token=tok)
-    files = sorted(api.list_repo_files(hf_repo, repo_type="dataset"))
-    train_f = [f for f in files if f.startswith("data/train-") and f.endswith(".parquet")]
-    val_f = [f for f in files if f.startswith("data/validation-") and f.endswith(".parquet")]
-    test_f = [f for f in files if f.startswith("data/test-") and f.endswith(".parquet")]
-    if max_train_shards is not None:
-        train_f = train_f[:max_train_shards]
     data_dir.mkdir(parents=True, exist_ok=True)
-    out = {"train": [], "validation": [], "test": []}
-    for sp, flist in (("train", train_f), ("validation", val_f), ("test", test_f)):
-        for f in flist:
-            local = hf_hub_download(hf_repo, f, repo_type="dataset", local_dir=str(data_dir), token=tok)
-            out[sp].append(Path(local))
-    print(f"[DATA] Downloaded shards from {hf_repo}: train={len(out['train'])}, val={len(out['validation'])}, test={len(out['test'])}", flush=True)
+
+    if not max_train_shards:
+        snapshot_download(
+            hf_repo,
+            repo_type="dataset",
+            local_dir=str(data_dir),
+            allow_patterns=["data/*.parquet"],
+            max_workers=dl_workers,
+            token=tok,
+        )
+        out = {
+            "train": sorted((data_dir / "data").glob("train-*.parquet")),
+            "validation": sorted((data_dir / "data").glob("validation-*.parquet")),
+            "test": sorted((data_dir / "data").glob("test-*.parquet")),
+        }
+    else:
+        api = HfApi(token=tok)
+        files = sorted(api.list_repo_files(hf_repo, repo_type="dataset"))
+        train_f = [f for f in files if f.startswith("data/train-") and f.endswith(".parquet")][: int(max_train_shards)]
+        val_f = [f for f in files if f.startswith("data/validation-") and f.endswith(".parquet")]
+        test_f = [f for f in files if f.startswith("data/test-") and f.endswith(".parquet")]
+        all_f = [("train", f) for f in train_f] + [("validation", f) for f in val_f] + [("test", f) for f in test_f]
+
+        def _dl(item):
+            sp, f = item
+            lp = hf_hub_download(hf_repo, f, repo_type="dataset", local_dir=str(data_dir), token=tok)
+            return sp, Path(lp)
+
+        out = {"train": [], "validation": [], "test": []}
+        with ThreadPoolExecutor(max_workers=dl_workers) as ex:
+            for sp, lp in ex.map(_dl, all_f):
+                out[sp].append(lp)
+        for sp in out:
+            out[sp].sort()
+
+    dt = time.time() - t0
+    print(
+        f"[DATA] Downloaded shards from {hf_repo} in {dt:.1f}s: "
+        f"train={len(out['train'])}, val={len(out['validation'])}, test={len(out['test'])}",
+        flush=True,
+    )
     return out
 
 
@@ -335,11 +365,13 @@ def main():
     ap.add_argument("--w-unit-emb", type=float, default=0.25)
     ap.add_argument("--no-unit-embed", action="store_true", help="Disable UnitEmbedHead (use 0-param raw_ink_masked_median instead)")
     ap.add_argument("--max-real-anchor", type=int, default=4000, help="Cap real anchor rows per source in RAM (Kaggle-safe)")
-    ap.add_argument("--shards-per-pool", type=int, default=6)
-    ap.add_argument("--rotate-every", type=int, default=600)
+    ap.add_argument("--shards-per-pool", type=int, default=12)
+    ap.add_argument("--rotate-every", type=int, default=480)
     ap.add_argument("--val-max", type=int, default=120)
+    ap.add_argument("--max-train-shards", type=int, default=0, help="Optional cap on train shards (0 = all shards)")
+    ap.add_argument("--skip-final-test", action="store_true", help="Skip final exam (benchmark runs only)")
     ap.add_argument("--push-hf", default="PerfectWin/rix-model")
-    ap.add_argument("--hf-subdir", default="v2.3")
+    ap.add_argument("--hf-subdir", default="v2.3b")
     ap.add_argument("--smoke-test", action="store_true")
     args = ap.parse_args()
     if args.no_unit_embed:
@@ -348,7 +380,7 @@ def main():
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== RiX v2.3 Training on {args.hf_dataset} | device={dev} ===", flush=True)
+    print(f"=== RiX {args.hf_subdir} Training on {args.hf_dataset} | device={dev} ===", flush=True)
 
     if args.smoke_test:
         print("[SMOKE TEST] Verifying v2.3 model + UnitEmbedHead + loss + visual QC on synthetic data...", flush=True)
@@ -372,8 +404,40 @@ def main():
         print(f"[SMOKE TEST OK] loss={parts}", flush=True)
         return
 
-    from huggingface_hub import hf_hub_download
+    # Fail fast if frozen exam is requested but missing
+    if args.v3_test_dir and not args.skip_final_test:
+        exam_pq = Path(args.v3_test_dir) / "test-00000.parquet"
+        if not exam_pq.exists():
+            raise FileNotFoundError(
+                f"Frozen exam missing: {exam_pq} not found. "
+                "Download tonywinter/rix-exam-v3 before starting training."
+            )
+        print(f"[EXAM OK] Found frozen exam: {exam_pq} ({exam_pq.stat().st_size / 1e6:.1f} MB)", flush=True)
+
+    from huggingface_hub import HfApi, hf_hub_download
     tok = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_WRITE_TOKEN")
+    hf_api = HfApi(token=tok) if args.push_hf else None
+
+    # Verify write access to target HF subdir before downloading 38 GB
+    if hf_api is not None:
+        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3"):
+            raise ValueError(f"Refusing to overwrite protected HF subdir: {args.hf_subdir!r}")
+        probe_p = out_dir / "status.json"
+        probe_p.write_text(json.dumps({
+            "status": "starting",
+            "subdir": args.hf_subdir,
+            "dataset": args.hf_dataset,
+            "steps": args.steps,
+            "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }, indent=2), encoding="utf-8")
+        hf_api.upload_file(
+            path_or_fileobj=str(probe_p),
+            path_in_repo=f"{args.hf_subdir}/status.json",
+            repo_id=args.push_hf,
+            repo_type="model",
+        )
+        print(f"[HF-WRITE OK] Verified upload to {args.push_hf}/{args.hf_subdir}/status.json", flush=True)
+
     init_path = hf_hub_download(args.init_ckpt_repo, args.init_ckpt_file, token=tok)
     ck = torch.load(init_path, map_location="cpu", weights_only=True)
     use_ue = not args.no_unit_embed
@@ -386,7 +450,7 @@ def main():
     print(f"[WARM-START] Loaded {args.init_ckpt_file} -> {cfg['version']} (unit_embed={use_ue}, missing={len(res.missing_keys)}, unexpected={len(res.unexpected_keys)})", flush=True)
     model.set_separator_trainable(False)
 
-    shards = download_v4_shards(args.hf_dataset, Path(args.data_dir))
+    shards = download_v4_shards(args.hf_dataset, Path(args.data_dir), max_train_shards=(args.max_train_shards or None))
     train_shards = shards["train"]
     random.Random(2026).shuffle(train_shards)
 
@@ -458,11 +522,14 @@ def main():
     scaler = torch.amp.GradScaler("cuda", enabled=(dev.type == "cuda"))
 
     def load_pool(pool_idx):
+        from concurrent.futures import ThreadPoolExecutor
+        t_lp = time.time()
         s_idx = (pool_idx * args.shards_per_pool) % len(train_shards)
         chosen = [train_shards[(s_idx + j) % len(train_shards)] for j in range(min(args.shards_per_pool, len(train_shards)))]
         v4_part = []
-        for cp in chosen:
-            v4_part.extend(_read_parquet_rows(cp))
+        with ThreadPoolExecutor(max_workers=min(4, len(chosen))) as ex:
+            for rows_c in ex.map(_read_parquet_rows, chosen):
+                v4_part.extend(rows_c)
         # Équilibrage strict : 50 % Dataset v4 global + 25 % BRGM réel + 25 % GMNA réel
         rng_p = random.Random(1000 + pool_idx)
         target_v4 = min(len(v4_part), 3000)
@@ -476,7 +543,13 @@ def main():
         ds = V4TrainDataset(pool, cfg["offsets"], crop=args.crop, augment=True, seed=2026 + pool_idx)
         dl = DataLoader(ds, batch_size=args.batch, shuffle=True, num_workers=2, pin_memory=(dev.type == "cuda"), drop_last=True)
         n_r = sum(r.get("kind") == "real" for r in pool)
-        print(f"  [POOL {pool_idx}] {len(pool)} tiles (real={n_r} = {100*n_r/max(1,len(pool)):.1f}%) | RSS={RP.get_rss_mb():.0f} Mo", flush=True)
+        vram_mb = (torch.cuda.max_memory_allocated() / 1e6) if dev.type == "cuda" else 0.0
+        print(
+            f"  [POOL {pool_idx}] {len(pool)} tiles from {len(chosen)} shards "
+            f"(real={n_r} = {100*n_r/max(1,len(pool)):.1f}%) | load={time.time()-t_lp:.2f}s "
+            f"| RSS={RP.get_rss_mb():.0f} Mo | VRAM={vram_mb:.0f} Mo",
+            flush=True,
+        )
         return pool, ds, dl, iter(dl)
 
     pool_idx = 0
@@ -530,10 +603,11 @@ def main():
         if step % args.log_every == 0 or step == 1:
             dt = time.time() - t0
             eta_m = (dt / step) * (args.steps - step) / 60.0
+            vram_mb = (torch.cuda.max_memory_allocated() / 1e6) if dev.type == "cuda" else 0.0
             print(
                 f"  pas {step:5d}/{args.steps} | loss={acc_l['total']/n_l:.4f} "
                 f"(aff={acc_l['aff']/n_l:.3f} flt={acc_l['fault']/n_l:.3f} ue={acc_l['unit_emb']/n_l:.3f}) "
-                f"| {dt/60:.1f}m | ETA {eta_m:.1f}m | RSS={RP.get_rss_mb():.0f} Mo",
+                f"| {dt/step:.3f}s/pas | {dt/60:.1f}m | ETA {eta_m:.1f}m | RSS={RP.get_rss_mb():.0f} Mo | VRAM={vram_mb:.0f} Mo",
                 flush=True,
             )
 
@@ -552,10 +626,30 @@ def main():
             hist.append(row)
             pd.DataFrame(hist).to_csv(out_dir / "history.csv", index=False)
             print("  VALIDATION (EMA):", json.dumps(row, ensure_ascii=False), flush=True)
-            if sc < best_sc:
+            improved = sc < best_sc
+            if improved:
                 best_sc = sc
                 T2.save_fp16_checkpoint(ema, str(out_dir / "best_fp16.pt"), step=step, val_score=float(best_sc))
                 print(f"  -> Nouveau meilleur best_fp16.pt (val_score={best_sc:.4f})", flush=True)
+            # Envoi périodique vers HF à chaque évaluation (protège contre toute coupure)
+            if hf_api is not None:
+                try:
+                    hf_api.upload_file(
+                        path_or_fileobj=str(out_dir / "history.csv"),
+                        path_in_repo=f"{args.hf_subdir}/history.csv",
+                        repo_id=args.push_hf,
+                        repo_type="model",
+                    )
+                    if improved and (out_dir / "best_fp16.pt").exists():
+                        hf_api.upload_file(
+                            path_or_fileobj=str(out_dir / "best_fp16.pt"),
+                            path_in_repo=f"{args.hf_subdir}/best_fp16.pt",
+                            repo_id=args.push_hf,
+                            repo_type="model",
+                        )
+                    print(f"  [HF-SYNC] Uploaded history.csv{' + best_fp16.pt' if improved else ''} -> {args.push_hf}/{args.hf_subdir}/", flush=True)
+                except Exception as e:
+                    print(f"  [HF-SYNC WARN] Periodic upload failed (non-fatal): {e}", flush=True)
             acc_l = {k: 0.0 for k in acc_l}
             n_l = 0
 
@@ -563,6 +657,10 @@ def main():
     gc.collect()
     if dev.type == "cuda":
         torch.cuda.empty_cache()
+
+    if args.skip_final_test:
+        print(f"\n=== [BENCHMARK DONE] {args.steps} steps in {(time.time()-t0)/60.0:.2f} min (final exam skipped) ===", flush=True)
+        return
 
     # Calibration du seuil failles STRICTEMENT sur validation
     print("\n=== PHASE C : Calibration seuil failles sur VALIDATION (zéro fuite test) ===", flush=True)

@@ -115,8 +115,12 @@ def main():
                 "strictement comparables à v2.2 (ne jamais basculer silencieusement sur les 1 852 tuiles de v4)."
             )
 
-        hf_subdir = os.environ.get("HF_SUBDIR", "v2.3b")  # v2.3b = référence sur v4 main ; v2.3c = second run sur v4 regen
-        log(f"\n=== [3/3] Entraînement {hf_subdir} (6 000 pas, 50% réel / 50% v4, --no-unit-embed, test gelé 367 tuiles) ===")
+        hf_subdir = os.environ.get("HF_SUBDIR", "v2.3b")
+        steps = os.environ.get("STEPS", "12000")
+        eval_every = os.environ.get("EVAL_EVERY", "2000")
+        shards_per_pool = os.environ.get("SHARDS_PER_POOL", "12")
+        rotate_every = os.environ.get("ROTATE_EVERY", "480")
+        log(f"\n=== [3/3] Training {hf_subdir} ({steps} steps, pool={shards_per_pool}/{rotate_every}, --no-unit-embed, frozen 367-tile exam) ===")
         cmd = [
             sys.executable, "-u", "training/train_v23_v4.py",
             "--hf-dataset", "PerfectWin/rix-dataset-v4",
@@ -124,8 +128,8 @@ def main():
             "--out-dir", str(WORK_DIR),
             "--init-ckpt-repo", "PerfectWin/rix-model",
             "--init-ckpt-file", "v2.2-proof/best_fp16.pt",
-            "--steps", "6000",
-            "--eval-every", "1500",
+            "--steps", steps,
+            "--eval-every", eval_every,
             "--log-every", "100",
             "--batch", "4",
             "--grad-accum", "2",
@@ -133,8 +137,8 @@ def main():
             "--lr", "1.2e-4",
             "--no-unit-embed",
             "--max-real-anchor", "4000",
-            "--shards-per-pool", "6",
-            "--rotate-every", "600",
+            "--shards-per-pool", shards_per_pool,
+            "--rotate-every", rotate_every,
             "--val-max", "120",
             "--v3-test-dir", str(v3_test_dir),
             "--push-hf", "PerfectWin/rix-model",

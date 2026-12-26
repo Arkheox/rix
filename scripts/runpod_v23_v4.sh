@@ -9,15 +9,21 @@ set -euo pipefail
 REPO_DIR="/workspace/rix"
 OUT_DIR="/workspace/v23_out"
 DATA_V4="/workspace/v4_data"
-DATA_V3="/workspace/v3_mini"
+DATA_V3="/workspace/rix_exam_v3"
 LOG_FILE="${OUT_DIR}/run.log"
-MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-5400}"
+HF_SUBDIR="${HF_SUBDIR:-v2.3b}"
+MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-14400}"
+STEPS="${STEPS:-12000}"
+EVAL_EVERY="${EVAL_EVERY:-2000}"
+SHARDS_PER_POOL="${SHARDS_PER_POOL:-12}"
+ROTATE_EVERY="${ROTATE_EVERY:-480}"
+EXTRA_ARGS="${EXTRA_ARGS:-}"
 
 mkdir -p "$OUT_DIR" "$DATA_V4" "$DATA_V3"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-echo "=== [BOOT-V23] RiX v2.3 on Dataset v4 Global ==="
-echo "POD_ID=${RUNPOD_POD_ID:-unknown} | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC}"
+echo "=== [BOOT-V23B] RiX ${HF_SUBDIR} on PerfectWin/rix-dataset-v4 ==="
+echo "POD_ID=${RUNPOD_POD_ID:-unknown} | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC} | STEPS=${STEPS} | POOL=${SHARDS_PER_POOL}/${ROTATE_EVERY}"
 date -u
 nvidia-smi || true
 df -h / /workspace
@@ -25,14 +31,15 @@ df -h / /workspace
 export KAGGLE_USERNAME="${KAGGLE_USERNAME:-${KAGGLE_USER_NAME:-tonywinter}}"
 
 upload_log_to_hf() {
-    python3 - <<'PY' || true
+    HF_SUBDIR="$HF_SUBDIR" python3 - <<'PY' || true
 import os
 from huggingface_hub import HfApi
 tok = os.environ.get("HF_TOKEN")
+subdir = os.environ.get("HF_SUBDIR", "v2.3b")
 if tok and os.path.exists("/workspace/v23_out/run.log"):
     HfApi(token=tok).upload_file(
         path_or_fileobj="/workspace/v23_out/run.log",
-        path_in_repo="v2.3/run.log",
+        path_in_repo=f"{subdir}/run.log",
         repo_id="PerfectWin/rix-model",
         repo_type="model",
     )
@@ -41,7 +48,7 @@ PY
 
 terminate_self() {
     local code=$?
-    echo "=== [SHUTDOWN-V23] exit_code=${code} at $(date -u) ==="
+    echo "=== [SHUTDOWN-V23B] exit_code=${code} at $(date -u) ==="
     upload_log_to_hf
     if [ -n "${RUNPOD_POD_ID:-}" ] && [ -n "${RUNPOD_API_KEY:-}" ]; then
         echo "[SELF-TERMINATE] Terminating pod ${RUNPOD_POD_ID} via RunPod GraphQL API..."
@@ -64,39 +71,43 @@ PY
 }
 trap terminate_self EXIT
 
-# Watchdog indépendant pour garantir l'arrêt même en cas de blocage réseau
+# Independent watchdog guarantees pod termination even on network hang
 (
     sleep "$MAX_RUNTIME_SEC"
-    echo "[WATCHDOG] MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC} atteint -> arrêt forcé"
+    echo "[WATCHDOG] MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC} reached -> forcing stop"
     kill -TERM $$ 2>/dev/null || true
 ) &
 WATCHDOG_PID=$!
 
-echo "=== [1/4] Dépendances Python/SIG ==="
+echo "=== [1/4] Python/GIS Dependencies ==="
 apt-get update -qq && apt-get install -y -qq --no-install-recommends unzip libgl1 libglib2.0-0 >/dev/null 2>&1 || true
 pip install -q --no-cache-dir \
-  segmentation-models-pytorch timm numba rasterio geopandas shapely pyarrow scikit-image scikit-learn pandas Pillow huggingface_hub scipy kaggle opencv-python-headless matplotlib psutil
+  segmentation-models-pytorch timm numba pyproj rasterio geopandas shapely pyarrow scikit-image scikit-learn pandas Pillow huggingface_hub scipy kaggle opencv-python-headless matplotlib psutil
 
 cd "$REPO_DIR"
 
-echo "=== [2/4] Téléchargement du banc de test gelé v3_mini (367 tuiles) ==="
+echo "=== [2/4] Download frozen exam tonywinter/rix-exam-v3 (367 tiles) ==="
 if [[ "${KAGGLE_KEY:-}" == KGAT_* ]]; then
   export KAGGLE_API_TOKEN="$KAGGLE_KEY"
   unset KAGGLE_KEY
 fi
 if [ -n "${KAGGLE_API_TOKEN:-}" ] || [ -n "${KAGGLE_KEY:-}" ]; then
-  kaggle datasets download -d tonywinter/rix-exam-v3 -p "$DATA_V3" --unzip || echo "[WARN] Kaggle download skipped, using v4 test shards"
-  ls -lh "$DATA_V3" || true
+  kaggle datasets download -d tonywinter/rix-exam-v3 -p "$DATA_V3" --unzip
+  ls -lh "$DATA_V3"
+fi
+if [ ! -f "$DATA_V3/test-00000.parquet" ]; then
+  echo "[FATAL] Frozen exam $DATA_V3/test-00000.parquet is missing! Aborting."
+  exit 1
 fi
 
-echo "=== [3/4] Entraînement & Évaluation RiX v2.3 (6000 pas, warm-start v2.2 -> Dataset v4) ==="
+echo "=== [3/4] Training & Evaluation RiX ${HF_SUBDIR} (${STEPS} steps, warm-start v2.2 -> rix-dataset-v4) ==="
 python3 -u training/train_v23_v4.py \
   --hf-dataset PerfectWin/rix-dataset-v4 \
   --data-dir "$DATA_V4" \
   --v3-test-dir "$DATA_V3" \
   --out-dir "$OUT_DIR" \
-  --steps 6000 \
-  --eval-every 1500 \
+  --steps "$STEPS" \
+  --eval-every "$EVAL_EVERY" \
   --log-every 100 \
   --batch 4 \
   --grad-accum 2 \
@@ -104,13 +115,15 @@ python3 -u training/train_v23_v4.py \
   --lr 1.2e-4 \
   --fault-pos-weight 16.0 \
   --w-fault 0.80 \
-  --w-unit-emb 0.25 \
-  --shards-per-pool 6 \
-  --rotate-every 600 \
+  --no-unit-embed \
+  --max-real-anchor 4000 \
+  --shards-per-pool "$SHARDS_PER_POOL" \
+  --rotate-every "$ROTATE_EVERY" \
   --val-max 120 \
   --push-hf PerfectWin/rix-model \
-  --hf-subdir v2.3
+  --hf-subdir "$HF_SUBDIR" \
+  $EXTRA_ARGS
 
 kill "$WATCHDOG_PID" 2>/dev/null || true
-echo "=== [4/4] DONE RiX v2.3 terminé avec succès ==="
+echo "=== [4/4] DONE RiX ${HF_SUBDIR} completed ==="
 date -u
