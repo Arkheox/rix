@@ -12,7 +12,7 @@ from unittest import mock
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, d) for d in ("dataset", "training", "georas2vec")]
+sys.path[:0] = [os.path.join(ROOT, d) for d in ("dataset", "training", "rix")]
 try:
     import build_v3 as B3
     import rebuild_v4 as R

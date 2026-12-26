@@ -1,4 +1,4 @@
-"""Constructeur du Dataset Global GeoRas2Vec v4 (~62 000 tuiles ≈ x10, 6 continents, 10 régimes difficiles).
+"""Constructeur du Dataset Global RiX v4 (~62 000 tuiles ≈ x10, 6 continents, 10 régimes difficiles).
 
 Combine 3 grands piliers 100 % vérifiés sans aucune fuite spatiale (~87 % train / ~6.5 % val / ~6.5 % test) :
   1. `Macrostrat-Global` (CC-BY-4.0, 6 continents : Afrique, Asie, Amérique du Sud, Europe, Océanie, Amérique du Nord) :
@@ -7,7 +7,7 @@ Combine 3 grands piliers 100 % vérifiés sans aucune fuite spatiale (~87 % trai
   2. `HF-v1-MultiContinent` (`PerfectWin/georas2vec`, 6 600 tuiles officielles dont 1 300 vrais scans GMNA 300 dpi,
      GA-Australia, GEO-LiM, UNESCO-Ethiopia, USGS-CA/NV) + variantes dégradées réalistes sur le split TRAIN uniquement
      (papier vieux/sale/jauni, plis, fond topo dense, mauvais scan JPEG) -> ~16 600 tuiles.
-  3. `V3-BRGM-USGS` (`tonywinter/georas2vec-v3-mini`, 3 398 tuiles dont vrais scans BRGM 1:50k + 6 États USGS) :
+  3. `V3-BRGM-USGS` (`tonywinter/rix-exam-v3`, 3 398 tuiles dont vrais scans BRGM 1:50k + 6 États USGS) :
      split test gelé de 367 tuiles (dont 110 vrais scans GMNA + BRGM Calvados 014) PRÉSERVÉ INTACT +
      variantes dégradées réalistes sur le split TRAIN uniquement -> ~9 400 tuiles.
 
@@ -15,7 +15,7 @@ Total cible : ~62 000 tuiles (~x9.5–x10 du v1), 6 continents, 10 régimes de d
 
 Usage :
     python dataset/build_v4_global.py --smoke-test
-    python dataset/build_v4_global.py --out-dir /workspace/v4_global --v3-dir /workspace/v3_mini --workers 16 --push-hf PerfectWin/georas2vec-v4
+    python dataset/build_v4_global.py --out-dir /workspace/v4_global --v3-dir /workspace/v3_mini --workers 16 --push-hf PerfectWin/rix-dataset-v4
 """
 
 import argparse
@@ -43,7 +43,7 @@ from shapely.affinity import affine_transform
 from shapely.geometry import shape
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import aug_v3 as A3
 import build_tiles as G
@@ -714,7 +714,7 @@ def run_smoke_test():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out-dir", default="/workspace/georas2vec_v4")
+    ap.add_argument("--out-dir", default="/workspace/rix_v4")
     ap.add_argument("--v3-dir", default="")
     ap.add_argument("--macrostrat-tiles", type=int, default=36000)
     ap.add_argument("--hf-aug-copies", type=int, default=2)

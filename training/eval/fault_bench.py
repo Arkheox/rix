@@ -1,7 +1,7 @@
 # Banc des failles vectorisées : carte de probabilité (modèle) -> lignes ; F1 à 2 px contre les failles officielles.
 import sys, os, glob, pickle, numpy as np, pandas as pd
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-sys.path[:0] = [os.path.join(_ROOT, "georas2vec"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
+sys.path[:0] = [os.path.join(_ROOT, "rix"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
 from scipy import ndimage as ndi
 from skimage.morphology import skeletonize
 from rasterio.features import rasterize
@@ -19,7 +19,7 @@ def cache():
         fn = f"fault_cache/{z[:-4]}.npz"
         if os.path.exists(fn):
             continue
-        model = model or PL.load_model(os.environ.get("GEORAS2VEC_WEIGHTS", "best_fp16.pt"))
+        model = model or PL.load_model(os.environ.get("RIX_WEIGHTS", "best_fp16.pt"))
         R = pickle.load(open(f"naming_cache/{z}", "rb"))
         _, pf = PL.infer(model, R["rgb"])
         np.savez_compressed(fn, pf=(pf * 255).astype(np.uint8), gt=R["flt"] > 0)

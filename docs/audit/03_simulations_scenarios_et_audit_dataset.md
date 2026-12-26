@@ -1,4 +1,4 @@
-# Simulations de Scénarios & Audit Complet du Dataset — GeoRas2Vec
+# Simulations de Scénarios & Audit Complet du Dataset — RiX
 
 ---
 

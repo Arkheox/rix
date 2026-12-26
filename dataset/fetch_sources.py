@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST = Path(__file__).with_name("sources.json")
-ARCHIVE = "PerfectWin/georas2vec-sources"
+ARCHIVE = "PerfectWin/rix-sources"
 
 
 def token():
@@ -45,7 +45,7 @@ def _from_archive(name, dst):
 def _from_url(url, dst, tries=3):
     for k in range(tries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "georas2vec-dataset/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "rix-dataset/1.0"})
             with urllib.request.urlopen(req, timeout=60) as r, open(dst, "wb") as f:
                 shutil.copyfileobj(r, f, 1 << 20)
             return

@@ -1,4 +1,4 @@
-"""Tests unitaires et mathématiques pour GeoRas2Vec v2.1 (modules, pertes, warm-start, Dataset v3)."""
+"""Tests unitaires et mathématiques pour RiX v2.1 (modules, pertes, warm-start, Dataset v3)."""
 import os
 import random
 import sys
@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training"), str(ROOT / "dataset")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training"), str(ROOT / "dataset")]
 
 try:
     import numpy as np
@@ -111,7 +111,7 @@ class TestModulesV2Math(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_TORCH_STACK, "PyTorch / SMP / Numba stack not installed")
-class TestGeoRas2VecV2Model(unittest.TestCase):
+class TestRixV2Model(unittest.TestCase):
     def test_warmstart_v08_to_v21_bit_exact(self):
         torch.manual_seed(42)
         x = torch.randint(0, 256, (1, 3, 64, 64), dtype=torch.uint8)
@@ -121,7 +121,7 @@ class TestGeoRas2VecV2Model(unittest.TestCase):
             relational_lab=False, relational_weber=False, relational_ink_barrier=False,
             fault_strip=False, aux_boundary=False, offsets=M.OFFSETS,
         )
-        m08 = M2.GeoRas2VecV2(cfg08, pretrained=False).eval()
+        m08 = M2.RixV2(cfg08, pretrained=False).eval()
         with torch.no_grad():
             y08 = m08(x)
 
@@ -131,7 +131,7 @@ class TestGeoRas2VecV2Model(unittest.TestCase):
             relational_lab=True, relational_weber=True, relational_ink_barrier=True,
             fault_strip=True, aux_boundary=False, offsets=M.OFFSETS, version="2.1",
         )
-        m21 = M2.GeoRas2VecV2(cfg21, pretrained=False).eval()
+        m21 = M2.RixV2(cfg21, pretrained=False).eval()
         m21.load_v08_checkpoint(m08.state_dict())
         with torch.no_grad():
             y21 = m21(x)
@@ -142,13 +142,13 @@ class TestGeoRas2VecV2Model(unittest.TestCase):
             arch="unetpp", encoder="resnet18", sep_encoder="resnet18", sep=True,
             offsets=M.OFFSETS, version="2.1",
         )
-        m = M2.GeoRas2VecV2(cfg21, pretrained=False).train()
+        m = M2.RixV2(cfg21, pretrained=False).train()
         x = torch.randint(0, 256, (2, 3, 64, 64), dtype=torch.uint8)
         out = m(x, return_aux=True)
         aff_gt = torch.randint(0, 2, (2, len(M.OFFSETS), 64, 64)).float()
         aff_mask = torch.ones_like(aff_gt)
         flt_gt = torch.ones(2, 1, 64, 64)
-        loss_fn = M2.GeoRas2VecLossV2(w_cldice=0.35)
+        loss_fn = M2.RixLossV2(w_cldice=0.35)
         _, parts = loss_fn(out, aff_gt, aff_mask, flt_gt, has_fault_gt=torch.zeros(2))
         self.assertEqual(parts["fault"], 0.0)
 
@@ -157,12 +157,12 @@ class TestGeoRas2VecV2Model(unittest.TestCase):
             arch="unetpp", encoder="resnet18", sep_encoder="resnet18", sep=True,
             offsets=M.OFFSETS, version="2.1",
         )
-        m = M2.GeoRas2VecV2(cfg21, pretrained=False).eval()
+        m = M2.RixV2(cfg21, pretrained=False).eval()
         with tempfile.TemporaryDirectory() as td:
             p = os.path.join(td, "v21_fp16.pt")
             T2.save_fp16_checkpoint(m, p, step=10, val_score=0.123)
             m2 = P.load_model(p, device="cpu")
-            self.assertIsInstance(m2, M2.GeoRas2VecV2)
+            self.assertIsInstance(m2, M2.RixV2)
             x = torch.randint(0, 256, (1, 3, 64, 64), dtype=torch.uint8)
             with torch.no_grad():
                 y = m2(x)

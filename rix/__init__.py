@@ -1,4 +1,4 @@
-"""GeoRas2Vec — scanned geological map (raster) -> GIS vector map (GeoPackage): units, faults and names."""
+"""RiX — scanned geological map (raster) -> GIS vector map (GeoPackage): units, faults and names."""
 import os as _os, sys as _sys
 
 _HERE = _os.path.dirname(_os.path.abspath(__file__))

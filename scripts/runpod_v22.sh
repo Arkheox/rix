@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Fine-tuning autonome GeoRas2Vec v2.2 depuis v2.1 sur RunPod GPU (auto-destructible).
+# Fine-tuning autonome RiX v2.2 depuis v2.1 sur RunPod GPU (auto-destructible).
 # Sécurités prouvées par le selftest :
 #   1. RunPod Secrets (HF_TOKEN, RP_API_KEY, KAGGLE_KEY)
 #   2. trap terminate_self EXIT INT TERM (upload logs + podTerminate 4 essais + runpodctl)
 #   3. Watchdog indépendant (MAX_RUNTIME_SEC=3600s par défaut)
-#   4. Écrit UNIQUEMENT dans PerfectWin/georas2vec-model/v2.2-proof/ (jamais best_fp16.pt racine, 0 octet R2).
+#   4. Écrit UNIQUEMENT dans PerfectWin/rix-model/v2.2-proof/ (jamais best_fp16.pt racine, 0 octet R2).
 set -euo pipefail
 
 export PYTHONUNBUFFERED=1
 LOG_FILE="/workspace/run.log"
 LOCK_FILE="/workspace/.terminating"
-REPO_DIR="/workspace/georas2vec"
-DATA_DIR="/workspace/georas2vec_v3_mini"
+REPO_DIR="/workspace/rix"
+DATA_DIR="/workspace/rix_v3_mini"
 V21_DIR="/workspace/v21_init"
 OUT_DIR="/workspace/v22_out"
 MAX_SEC="${MAX_RUNTIME_SEC:-3600}"
@@ -21,7 +21,7 @@ HEARTBEAT_PID=""
 mkdir -p "$OUT_DIR" "$DATA_DIR" "$V21_DIR"
 exec >> "$LOG_FILE" 2>&1
 
-echo "=== [BOOT-V22] GeoRas2Vec v2.2 GPU Fine-Tuning (pod=${RUNPOD_POD_ID:-unknown}, max=${MAX_SEC}s) ==="
+echo "=== [BOOT-V22] RiX v2.2 GPU Fine-Tuning (pod=${RUNPOD_POD_ID:-unknown}, max=${MAX_SEC}s) ==="
 date -u
 
 upload_logs_and_partials() {
@@ -34,7 +34,7 @@ if not token or token.startswith("{{"):
 try:
     from huggingface_hub import HfApi
     api = HfApi(token=token)
-    repo_id = "PerfectWin/georas2vec-model"
+    repo_id = "PerfectWin/rix-model"
     subdir = "v2.2-proof"
     log_p = Path("/workspace/run.log")
     if log_p.exists() and log_p.stat().st_size > 0:
@@ -130,18 +130,18 @@ import json, os, shutil, urllib.request
 from pathlib import Path
 
 kkey = os.environ["KAGGLE_KEY"]
-headers = {"Authorization": f"Bearer {kkey}", "User-Agent": "georas2vec/1.0"}
-data_dir = Path("/workspace/georas2vec_v3_mini")
+headers = {"Authorization": f"Bearer {kkey}", "User-Agent": "rix/1.0"}
+data_dir = Path("/workspace/rix_v3_mini")
 v21_dir = Path("/workspace/v21_init")
 
-# 1. Liste et téléchargement direct des fichiers de tonywinter/georas2vec-v3-mini
-req = urllib.request.Request("https://www.kaggle.com/api/v1/datasets/list/tonywinter/georas2vec-v3-mini", headers=headers)
+# 1. Liste et téléchargement direct des fichiers de tonywinter/rix-exam-v3
+req = urllib.request.Request("https://www.kaggle.com/api/v1/datasets/list/tonywinter/rix-exam-v3", headers=headers)
 with urllib.request.urlopen(req, timeout=30) as r:
     files = json.loads(r.read().decode()).get("datasetFiles") or []
-assert files, "No files found in tonywinter/georas2vec-v3-mini"
+assert files, "No files found in tonywinter/rix-exam-v3"
 for f in files:
     name = f["name"]
-    url = f"https://www.kaggle.com/api/v1/datasets/download/tonywinter/georas2vec-v3-mini/{name}"
+    url = f"https://www.kaggle.com/api/v1/datasets/download/tonywinter/rix-exam-v3/{name}"
     dst = data_dir / name
     with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=180) as r, open(dst, "wb") as out:
         shutil.copyfileobj(r, out, length=1 << 20)
@@ -168,7 +168,7 @@ assert got, "best_fp16.pt not found in Kaggle kernel output!"
 PY
 upload_logs_and_partials || true
 
-echo "=== [3/3] Fine-tuning GeoRas2Vec v2.2 (2500 pas, real_fault_boost=2.5, pos_weight=12.0, calibration val) ==="
+echo "=== [3/3] Fine-tuning RiX v2.2 (2500 pas, real_fault_boost=2.5, pos_weight=12.0, calibration val) ==="
 cd "$REPO_DIR"
 python3 -u training/run_gpu_proof_v21.py \
   --data-dir "$DATA_DIR" \
@@ -186,7 +186,7 @@ python3 -u training/run_gpu_proof_v21.py \
   --lr 1.2e-4 \
   --real-fault-boost 2.5 \
   --fault-pos-weight 12.0 \
-  --push-hf PerfectWin/georas2vec-model \
+  --push-hf PerfectWin/rix-model \
   --hf-subdir v2.2-proof
 
 kill "$HEARTBEAT_PID" "$WATCHDOG_PID" 2>/dev/null || true

@@ -2,11 +2,11 @@
 set -euo pipefail
 
 # ==============================================================================
-# GeoRas2Vec v2.2 vs v0.8 vs DARPA/USGS (Goldman & Graham Lederer 2025)
+# RiX v2.2 vs v0.8 vs DARPA/USGS (Goldman & Graham Lederer 2025)
 # Benchmark GPU autonome sur RunPod avec auto-terminaison garantie.
 # ==============================================================================
 
-REPO_DIR="/workspace/georas2vec"
+REPO_DIR="/workspace/rix"
 OUT_DIR="/workspace/darpa_out"
 DATA_V3="/workspace/v3_test"
 DARPA_DIR="/workspace/darpa_data"
@@ -17,7 +17,7 @@ MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-2400}"
 mkdir -p "$OUT_DIR" "$DATA_V3" "$DARPA_DIR" "$CKPT_DIR"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-echo "=== [BOOT-DARPA] GeoRas2Vec v2.2 vs v0.8 vs DARPA/USGS Benchmark ==="
+echo "=== [BOOT-DARPA] RiX v2.2 vs v0.8 vs DARPA/USGS Benchmark ==="
 echo "POD_ID=${RUNPOD_POD_ID:-unknown} | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC}"
 date -u
 nvidia-smi || true
@@ -31,7 +31,7 @@ if tok and os.path.exists("/workspace/darpa_out/run.log"):
     HfApi(token=tok).upload_file(
         path_or_fileobj="/workspace/darpa_out/run.log",
         path_in_repo="darpa-benchmark/run.log",
-        repo_id="PerfectWin/georas2vec-model",
+        repo_id="PerfectWin/rix-model",
         repo_type="model",
     )
 PY
@@ -92,16 +92,16 @@ from huggingface_hub import hf_hub_download
 
 tok = os.environ["HF_TOKEN"]
 ck_dir = Path("/workspace/ckpts")
-p08 = hf_hub_download("PerfectWin/georas2vec-model", "best_fp16.pt", token=tok, local_dir=str(ck_dir / "v08"))
-p22 = hf_hub_download("PerfectWin/georas2vec-model", "v2.2-proof/best_fp16.pt", token=tok, local_dir=str(ck_dir / "v22"))
+p08 = hf_hub_download("PerfectWin/rix-model", "best_fp16.pt", token=tok, local_dir=str(ck_dir / "v08"))
+p22 = hf_hub_download("PerfectWin/rix-model", "v2.2-proof/best_fp16.pt", token=tok, local_dir=str(ck_dir / "v22"))
 print(f"[HF] v0.8={p08} ({os.path.getsize(p08)/1e6:.1f} MB)")
 print(f"[HF] v2.2={p22} ({os.path.getsize(p22)/1e6:.1f} MB)")
 
 # Kaggle test-00000.parquet (178 MB)
 kkey = os.environ["KAGGLE_KEY"]
-url = "https://www.kaggle.com/api/v1/datasets/download/tonywinter/georas2vec-v3-mini/test-00000.parquet"
+url = "https://www.kaggle.com/api/v1/datasets/download/tonywinter/rix-exam-v3/test-00000.parquet"
 dst = Path("/workspace/v3_test/test-00000.parquet")
-req = urllib.request.Request(url, headers={"Authorization": f"Bearer {kkey}", "User-Agent": "georas2vec/1.0"})
+req = urllib.request.Request(url, headers={"Authorization": f"Bearer {kkey}", "User-Agent": "rix/1.0"})
 with urllib.request.urlopen(req, timeout=180) as r, open(dst, "wb") as f:
     while True:
         ch = r.read(1024 * 1024)
@@ -160,7 +160,7 @@ for p in sorted(out.glob("*")):
         api.upload_file(
             path_or_fileobj=str(p),
             path_in_repo=f"darpa-benchmark/{p.name}",
-            repo_id="PerfectWin/georas2vec-model",
+            repo_id="PerfectWin/rix-model",
             repo_type="model",
         )
         print(f"[HF] Uploaded darpa-benchmark/{p.name} ({p.stat().st_size/1e3:.1f} KB)")

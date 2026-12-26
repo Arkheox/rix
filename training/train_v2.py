@@ -1,8 +1,8 @@
-"""Script d'entraînement unifié GeoRas2Vec v2 (compatible CPU pour validation et GPU RunPod/Kaggle).
+"""Script d'entraînement unifié RiX v2 (compatible CPU pour validation et GPU RunPod/Kaggle).
 
 Points clés vs v0.8 (`training/train.py` et `v0.8.ipynb`) :
-- Utilise `GeoRas2VecV2` (séparateur global Self-Attention multi-label + tête auxiliaire frontières)
-  et `GeoRas2VecLossV2` (masque `has_fault_gt`, pondération petites unités, OHEM sur coupures).
+- Utilise `RixV2` (séparateur global Self-Attention multi-label + tête auxiliaire frontières)
+  et `RixLossV2` (masque `has_fault_gt`, pondération petites unités, OHEM sur coupures).
 - Entraînement en 2 phases :
   - Phase A (`sep` gelé ou pré-chauffage séparateur) : stabilisation rapide du segmenteur 16 ch.
   - Phase B (`sep` dégelé à LR x 0.1) : co-adaptation de bout en bout séparateur + segmenteur.
@@ -25,7 +25,7 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training")]
 
 import aug_v3 as A3
 import gc_model as M

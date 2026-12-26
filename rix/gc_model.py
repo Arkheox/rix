@@ -1,4 +1,4 @@
-# Définitions du modèle GeoRas2Vec (extraites de train_final.py) pour l'inférence hors Kaggle.
+# Définitions du modèle RiX (extraites de train_final.py) pour l'inférence hors Kaggle.
 import numpy as np, torch, torch.nn as nn
 from scipy import ndimage as ndi
 from numba import njit
@@ -106,7 +106,7 @@ def rgb2lab(x):
     return torch.stack([L / 50 - 1, a / 64, b / 64], 1)
 
 
-class GeoRas2VecNet(nn.Module):
+class RixNet(nn.Module):
     """Entrée : image uint8 B x 3 x H x W (H, W multiples de 32). Sortie : K affinités + 1 carte de failles (logits)."""
 
     def __init__(self, cfg, pretrained=True):

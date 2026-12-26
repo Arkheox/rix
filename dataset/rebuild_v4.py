@@ -9,7 +9,12 @@
     python dataset/rebuild_v4.py reals                   # vrais scans + leurs copies dégradées
     python dataset/rebuild_v4.py merge                   # mélange, data/*.parquet, index.csv
     python dataset/rebuild_v4.py check                   # contrôle indépendant du résultat
-Sur un petit disque : `synth` et `reals` avec `--push --drop-local`, puis `merge --remote --passes 4` et `check --remote`.
+
+Le jeu publié (`rix-dataset-v4`) est le résultat de ce script, plus 355 vrais scans BRGM ajoutés ensuite. L'ancien v4 dont
+partaient `protect`, `reals` et `--compare-main` (révision `BASE_REV`) est effacé : ces étapes ne peuvent plus être
+relancées. `protected_eval.json` garde les zones val/test, et `synth` fonctionne toujours, sans `--push`.
+
+Sur un petit disque, à l'époque : `synth` et `reals` avec `--push --drop-local`, puis `merge --remote --passes 4` et `check --remote`.
 """
 import argparse
 import collections
@@ -32,7 +37,7 @@ from PIL import Image
 from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / d) for d in ("dataset", "training", "georas2vec")]
+sys.path[:0] = [str(ROOT / d) for d in ("dataset", "training", "rix")]
 
 import build_tiles as G  # noqa: E402
 import build_v3 as B3  # noqa: E402
@@ -40,7 +45,7 @@ import build_v3_mini as BM  # noqa: E402
 import build_v4_global as V4  # noqa: E402
 import fetch_sources as FS  # noqa: E402
 
-REPO, BASE_REV, BRANCH = "PerfectWin/georas2vec-v4", "f2d57883", "regen"
+REPO, BASE_REV, BRANCH = "PerfectWin/rix-dataset-v4", "f2d57883", "regen"
 SPLITS = ("train", "validation", "test")
 SEED = 2026
 PER_FILE = 1000                                          # tuiles par fichier final
@@ -198,7 +203,7 @@ def fetch_mvt(z, x, y, cache):
     err = None
     for k in range(5):
         try:
-            req = urllib.request.Request(f"https://tiles.macrostrat.org/carto/{z}/{x}/{y}.mvt", headers={"User-Agent": "georas2vec-dataset/1.0"})
+            req = urllib.request.Request(f"https://tiles.macrostrat.org/carto/{z}/{x}/{y}.mvt", headers={"User-Agent": "rix-dataset/1.0"})
             with urllib.request.urlopen(req, timeout=25) as r:
                 raw = r.read()
             tmp = p.with_suffix(f".{os.getpid()}")
@@ -671,6 +676,8 @@ def main():
     ap.add_argument("--remote", action="store_true", help="merge / check : lit et écrit sur la branche de travail HF au lieu du disque")
     ap.add_argument("--passes", type=int, default=1, help="merge : nombre de relectures des parts (moins de disque)")
     a = ap.parse_args()
+    if a.step in ("protect", "reals") or a.push or a.remote or a.compare_main:
+        ap.error("l'ancien v4 et sa branche de travail sont effacés : seuls synth, merge et check en local restent possibles")
     {"protect": run_protect, "synth": run_synth, "reals": run_reals, "merge": run_merge, "check": run_check}[a.step](a)
 
 

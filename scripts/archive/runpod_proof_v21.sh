@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Script autonome auto-destructible pour le test de preuve GPU GeoRas2Vec v2.1 sur RunPod.
+echo "Script archivé : il écraserait ou viserait des données qui ont changé. Voir scripts/archive/README.md" >&2; exit 1
+# Script autonome auto-destructible pour le test de preuve GPU RiX v2.1 sur RunPod.
 # Sécurités intégrées :
 #   1. `trap terminate_self EXIT INT TERM` -> upload logs/résultats + suppression définitive du pod.
 #   2. Watchdog indépendant (2h15 = 8100s max par défaut) -> suppression forcée quoi qu'il arrive.
@@ -9,8 +10,8 @@ set -euo pipefail
 export PYTHONUNBUFFERED=1
 LOG_FILE="/workspace/run.log"
 LOCK_FILE="/workspace/.terminating"
-REPO_DIR="/workspace/georas2vec"
-DATA_DIR="/workspace/georas2vec_v3_mini"
+REPO_DIR="/workspace/rix"
+DATA_DIR="/workspace/rix_v3_mini"
 RAW_DIR="/workspace/raw_sources"
 OUT_DIR="/workspace/proof_out"
 MAX_SEC="${MAX_RUNTIME_SEC:-8100}"
@@ -20,7 +21,7 @@ HEARTBEAT_PID=""
 mkdir -p "$OUT_DIR" "$DATA_DIR" "$RAW_DIR"
 exec >> "$LOG_FILE" 2>&1
 
-echo "=== [BOOT] GeoRas2Vec v2.1 GPU Proof (pod=${RUNPOD_POD_ID:-unknown}, max=${MAX_SEC}s) ==="
+echo "=== [BOOT] RiX v2.1 GPU Proof (pod=${RUNPOD_POD_ID:-unknown}, max=${MAX_SEC}s) ==="
 date -u
 
 upload_logs_and_partials() {
@@ -34,7 +35,7 @@ if not token:
 try:
     from huggingface_hub import HfApi
     api = HfApi(token=token)
-    repo_id = "PerfectWin/georas2vec-model"
+    repo_id = "PerfectWin/rix-model"
     subdir = "v2.1-proof"
     log_p = Path("/workspace/run.log")
     if log_p.exists() and log_p.stat().st_size > 0:
@@ -157,7 +158,7 @@ token = os.environ.get("HF_TOKEN")
 assert token, "HF_TOKEN manquant"
 api = HfApi(token=token)
 repo_id = "PerfectWin/georas2vec-v3-mini"
-out = Path("/workspace/georas2vec_v3_mini")
+out = Path("/workspace/rix_v3_mini")
 api.create_repo(repo_id=repo_id, repo_type="dataset", exist_ok=True)
 files = (
     ["index.csv", "qc_report.json"]
@@ -173,7 +174,7 @@ print("[HF-DATA] Mini-Dataset v3 entièrement publié sur HF !", flush=True)
 PY
 upload_logs_and_partials || true
 
-echo "=== [4/4] Test de preuve GPU GeoRas2Vec v2.1 vs v0.8 ==="
+echo "=== [4/4] Test de preuve GPU RiX v2.1 vs v0.8 ==="
 python3 training/run_gpu_proof_v21.py \
   --data-dir "$DATA_DIR" \
   --out-dir "$OUT_DIR" \
@@ -183,7 +184,7 @@ python3 training/run_gpu_proof_v21.py \
   --eval-every 900 \
   --batch 8 \
   --crop 448 \
-  --push-hf PerfectWin/georas2vec-model \
+  --push-hf PerfectWin/rix-model \
   --hf-subdir v2.1-proof
 
 kill "$HEARTBEAT_PID" "$WATCHDOG_PID" 2>/dev/null || true

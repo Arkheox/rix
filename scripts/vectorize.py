@@ -1,4 +1,4 @@
-"""GeoRas2Vec – vectorise a georeferenced geological map raster into a GeoPackage (QGIS / ArcGIS).
+"""RiX – vectorise a georeferenced geological map raster into a GeoPackage (QGIS / ArcGIS).
 
     python scripts/vectorize.py map.tif legend.csv out.gpkg [--assets DIR] [--lang en|fr] [--tta]
 
@@ -12,7 +12,7 @@ import argparse, os, sys
 import numpy as np, pandas as pd, rasterio
 from skimage.color import rgb2lab
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, ".."))
-import georas2vec
+import rix
 import pipeline as PL, swatch_match as SM, code_reader as CR, legend_reader as LR
 
 
@@ -80,7 +80,7 @@ if __name__ == "__main__":
     ap.add_argument("--lang", default="en", choices=["en", "fr"], help="language of layer / column names and values (default: en)")
     a = ap.parse_args()
     import easyocr, torch
-    A = georas2vec.fetch_assets(a.assets)
+    A = rix.fetch_assets(a.assets)
     with rasterio.open(a.raster) as s:
         rgb = read_rgb(s); tr, crs = s.transform, s.crs
     PL.CODE_READER = CR.Reader(A["code_reader"]); PL.SWATCH_ENC = SM.load_encoder(A["swatch_encoder"])
@@ -103,7 +103,7 @@ if __name__ == "__main__":
     else:
         legend = load_legend(a.legend, rgb)
     print(f"map {rgb.shape[1]}×{rgb.shape[0]} px | legend: {len(legend)} units")
-    use_gpu = torch.cuda.is_available() and os.environ.get("GEORAS2VEC_DEVICE", "auto") != "cpu"
+    use_gpu = torch.cuda.is_available() and os.environ.get("RIX_DEVICE", "auto") != "cpu"
     model = PL.load_model(A["weights"], device="cuda" if use_gpu else "cpu")
     reader = easyocr.Reader(["en"], gpu=use_gpu, verbose=False)
     P, F, lab, pf = PL.run(rgb, tr, crs, model, legend, reader, A["naming"], a.out, tta=a.tta,

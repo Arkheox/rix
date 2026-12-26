@@ -1,4 +1,4 @@
-# GeoRas2Vec v2 — Journal d'Expériences Scientifiques (Validation CPU, Ablations & Innovations)
+# RiX v2 — Journal d'Expériences Scientifiques (Validation CPU, Ablations & Innovations)
 
 > Ce document archive de façon chronologique et reproductible **toutes les analyses, hypothèses, échecs, découvertes mathématiques, ablations contrôlées et décisions d'architecture** menées à partir de la v0.8, sur CPU avant tout lancement GPU. Il prolonge [`docs/EXPERIMENTS.md`](EXPERIMENTS.md) et constitue la base factuelle pour la rédaction de l'article scientifique.
 
@@ -43,7 +43,7 @@ Avant tout lancement GPU, chaque hypothèse algorithmique est validée sur **don
 ## 3. Journal chronologique des itérations CPU
 
 ### Itération 0 — Portes 1 & 2 (Architecture, Warm-Start & Convergence) — 2026-12-20
-- **Architecture testée** : `SeparatorV2` (U-Net + `GlobalContextBlock` Self-Attention 2D zero-gated `gamma=0` + multi-label 7 canaux) + `GeoRas2VecV2` (16 canaux + tête auxiliaire frontières) + `GeoRas2VecLossV2`.
+- **Architecture testée** : `SeparatorV2` (U-Net + `GlobalContextBlock` Self-Attention 2D zero-gated `gamma=0` + multi-label 7 canaux) + `RixV2` (16 canaux + tête auxiliaire frontières) + `RixLossV2`.
 - **Résultats** :
   - **Porte 1a (Warm-start v0.8 → v2)** : `max_abs_diff = 0.00e+00` (identité bit-à-bit exacte au pas 0).
   - **Porte 1b (Gradients end-to-end)** : `sep=28823.4`, `ctx_attn=86.15`, `net=2429.4` (0 NaN).
@@ -135,7 +135,7 @@ Tous les runs ci-dessous utilisent exactement les mêmes données d'entraînemen
 
 ## 5. Confirmation étendue tête-à-tête (90 pas, 24 tuiles test officielles complètes, seed 2026) — 2026-12-20
 
-Pour écarter tout effet de chance sur une seule seed ou un sous-ensemble de test, nous évaluons **`v08_base` vs `v21_weber` (GeoRas2Vec v2.1)** sur une **seconde seed indépendante (`2026`)**, un budget plus long (`90` pas segmenteur + `20` pas séparateur) et l'**intégralité des `24` tuiles test officielles** (`12` réelles GMNA + `12` synthétiques × `3` régimes = **72 évaluations complètes 512×512**) :
+Pour écarter tout effet de chance sur une seule seed ou un sous-ensemble de test, nous évaluons **`v08_base` vs `v21_weber` (RiX v2.1)** sur une **seconde seed indépendante (`2026`)**, un budget plus long (`90` pas segmenteur + `20` pas séparateur) et l'**intégralité des `24` tuiles test officielles** (`12` réelles GMNA + `12` synthétiques × `3` régimes = **72 évaluations complètes 512×512**) :
 
 | Métrique (90 pas, 24 tuiles test, seed 2026) | `v08_base` (v0.8) | **`v21_weber` (v2.1)** | Écart v2.1 vs v0.8 | Verdict |
 |---|---:|---:|---:|---|
@@ -153,8 +153,8 @@ Pour écarter tout effet de chance sur une seule seed ou un sous-ensemble de tes
 
 ### Verdict final de validation CPU (Go/No-Go)
 - **9 métriques sur 9 gagnées sur 24 tuiles test officielles (seed 2026)**, et **6/6 métriques agrégées gagnées sur la seed 100** (`ARAND 0,5386`, `Surface 32,0 %`, `Grandes 8,3 %`, `Petites 4,3 %`, `F1 Failles 0,399`).
-- **Warm-start v0.8 → v2.1 vérifié bit-à-bit exact (`max_abs_diff = 0.00e+00`)**, **+0,03 % de paramètres seulement** (`+10k` sur `30,3M`), et compatibilité totale avec `georas2vec/pipeline.py` en FP16.
-- **DÉCISION : ARCHITECTURE `GeoRas2Vec v2.1` VALIDÉE SUR CPU → passage autorisé à la préparation et vérification du Dataset v3 (sans lancement RunPod avant feu vert explicite).**
+- **Warm-start v0.8 → v2.1 vérifié bit-à-bit exact (`max_abs_diff = 0.00e+00`)**, **+0,03 % de paramètres seulement** (`+10k` sur `30,3M`), et compatibilité totale avec `rix/pipeline.py` en FP16.
+- **DÉCISION : ARCHITECTURE `RiX v2.1` VALIDÉE SUR CPU → passage autorisé à la préparation et vérification du Dataset v3 (sans lancement RunPod avant feu vert explicite).**
 
 ---
 
@@ -219,20 +219,20 @@ Exécution complète et résumable de [`dataset/build_v3_mini.py`](../dataset/bu
 - **Isolation BRGM 10 départements** : **100 % disjointe** (`009, 021, 024, 029, 034, 063, 073, 088` strictement `train`, Manche `050` strictement `validation`, **Calvados `014` strictement `test`**).
 - **Recalage de phase BRGM (`align_real_window`)** : décalages corrigés jusqu'à `5 px` sur scans WMS réels → alignement retenu entre **`0,68` et `1,00`** (2 fenêtres vides `0,00` rejetées automatiquement dans la Manche `050`).
 - **Masquage `has_fault_gt`** : `95,9 %` actives (`GEO-LiM` 70 + `UNESCO-Ethiopia` 70 = `4,1 %` strictement masquées à `0,0 %`).
-- **Test E2E `train-00000.parquet` → `GeoRas2VecV2` v2.1 (`w_cldice=0.35`)** : **PASS** (`aff=1.8445`, `fault=1.5974`, `total=2.7231`).
+- **Test E2E `train-00000.parquet` → `RixV2` v2.1 (`w_cldice=0.35`)** : **PASS** (`aff=1.8445`, `fault=1.5974`, `total=2.7231`).
 - **Publication Hugging Face (`https://huggingface.co/datasets/PerfectWin/georas2vec-v3-mini`)** : dépôt créé, `README.md`, `index.csv` et `qc_report.json` publiés. L'upload des 8 shards Parquet (`1,62 Go`) depuis cette VM est bloqué par la politique réseau sortante sur `cas-server.xethub.hf.co` (`403 Forbidden`) ; les 8 shards vérifiés sont conservés prêts dans `/home/antigravity/georas_work/georas2vec_v3_mini/` pour transfert/upload direct depuis un hôte non restreint (ou le pod RunPod dès feu vert explicite de l'utilisateur).
 - **Extrapolation taille au même format** : Palier A ×5 (`33 000` tuiles) ≈ **`15,7 Go`** | Palier B ×10 (`66 000` tuiles) ≈ **`31,4 Go`** (tient sur Hugging Face gratuit en shards, 0 octet R2).
 
 ---
 
-## 8. Preuve GPU Kaggle — Duel tête-à-tête `GeoRas2Vec v2.1` vs `v0.8` sur Mini-Dataset v3 — 2026-12-25
+## 8. Preuve GPU Kaggle — Duel tête-à-tête `RiX v2.1` vs `v0.8` sur Mini-Dataset v3 — 2026-12-25
 
-Exécution complète et autonome sur **Kaggle GPU** (`tonywinter/georas2vec-v21-proof`, v3, `2× NVIDIA Tesla T4`, PyTorch `2.11.0+cu130`, coût **`0,00 $`**, durée totale **`148,9 min`**) à partir du dataset monté `tonywinter/georas2vec-v3-mini` (`3 398` tuiles, `1,62 Go`).
+Exécution complète et autonome sur **Kaggle GPU** (`tonywinter/georas2vec-v21-proof`, v3, `2× NVIDIA Tesla T4`, PyTorch `2.11.0+cu130`, coût **`0,00 $`**, durée totale **`148,9 min`**) à partir du dataset monté `tonywinter/rix-exam-v3` (`3 398` tuiles, `1,62 Go`).
 
 ### 8.1 Protocole exact
-- **Phase 0** : évaluation exacte du checkpoint de production **`v0.8`** (`PerfectWin/georas2vec-model/best_fp16.pt`) sur les **`367` tuiles test gelées** (12 sources, 4 continents, dont `80` tuiles `BRGM-50k / real` Calvados `014` et `30` `GMNA / real`) + `60` tuiles **Stress Topo** + `60` tuiles **Stress Couleurs proches**.
+- **Phase 0** : évaluation exacte du checkpoint de production **`v0.8`** (`PerfectWin/rix-model/best_fp16.pt`) sur les **`367` tuiles test gelées** (12 sources, 4 continents, dont `80` tuiles `BRGM-50k / real` Calvados `014` et `30` `GMNA / real`) + `60` tuiles **Stress Topo** + `60` tuiles **Stress Couleurs proches**.
 - **Phase A** : warm-start exact `v0.8 → v2.1` (`missing=32, unexpected=0`, `45,27 M` params) + adaptation du séparateur multi-label (`800` pas, `eff_batch=8`, `crop=448`, `3,5 min`, perte `0.7776 → 0.4969 / 0.5619`).
-- **Phase B** : entraînement conjoint `4 500` pas (`batch 4×2 = 8`, `crop=448`, AMP FP16, `lr=2.5e-4`, EMA `0.999`, dégel séparateur `freeze_bn=True` à `3 150`, `GeoRas2VecLossV2` avec `w_cldice=0.35`, `1,2–1,4 s/pas`).
+- **Phase B** : entraînement conjoint `4 500` pas (`batch 4×2 = 8`, `crop=448`, AMP FP16, `lr=2.5e-4`, EMA `0.999`, dégel séparateur `freeze_bn=True` à `3 150`, `RixLossV2` avec `w_cldice=0.35`, `1,2–1,4 s/pas`).
 - **Meilleur checkpoint retenu** : **`pas 3 600` (`ema`)**, `val_score = 0.1321` (`ema_reel = 0.1292`, `ema_synth = 0.1350`, `ema_brgm = 0.1869`, `ema_F1 = 0.9056`), exporté en `best_fp16.pt` (`87,0 Mo`).
 
 ### 8.2 Courbe de validation (90 tuiles stratifiées)
@@ -287,10 +287,10 @@ Fichiers CSV/JSON archivés dans [`docs/results_v21_proof/`](results_v21_proof/)
 
 ---
 
-## 9. Fine-tuning GPU RunPod `GeoRas2Vec v2.2` — Calibration & rééquilibrage `BRGM-50k / real` (`2026-12-25`)
+## 9. Fine-tuning GPU RunPod `RiX v2.2` — Calibration & rééquilibrage `BRGM-50k / real` (`2026-12-25`)
 
 ### 9.1 Protocole & exécution autonome RunPod
-- **Plateforme** : **RunPod Secure Cloud** — `NVIDIA RTX A5000` (`24 GB VRAM`, `96 CPUs`, `$0.27/h`), pod `qngae7j56hstia` (`georas2vec-v22-train`).
+- **Plateforme** : **RunPod Secure Cloud** — `NVIDIA RTX A5000` (`24 GB VRAM`, `96 CPUs`, `$0.27/h`), pod `qngae7j56hstia` (`rix-v22-train`).
 - **Auto-suppression autonome** : testée d'abord sur un pod test de 3 min (`7wdft8ae5u70gr`, auto-supprimé en `9 s`), puis confirmée sur le run complet (`trap EXIT` + watchdog `3600 s` + `podTerminate` via `RUNPOD_SECRET_RP_API_KEY`).
   - **Durée totale** : **`33.5 min`** (`2 500` pas + calibration validation + double évaluation test `367` tuiles + stress `120` tuiles + upload Hugging Face).
   - **Coût réel vérifié** : **`$0.1607`** (`$3.0226 → $2.8619`, `pods=[]`, `$0.00/h`).
@@ -298,7 +298,7 @@ Fichiers CSV/JSON archivés dans [`docs/results_v21_proof/`](results_v21_proof/)
   - Warm-start direct depuis le meilleur checkpoint `v2.1` Kaggle (`best_fp16.pt`, `step=3600`).
   - **`real_fault_boost = 2.5`** (pondération ciblée des pixels de failles sur scans réels `BRGM-50k / real`) + **`fault_pos_weight = 12.0`** dans la BCE failles.
   - **Calibration scientifique du seuil failles sur VALIDATION uniquement** (`Manche 050` + global validation, **zéro fuite sur le test**) : grille `thr ∈ [0.10..0.50]` maximisant `0.5 × F1_val_all + 0.5 × F1_val_brgm`.
-  - **Checkpoint archivé** : `PerfectWin/georas2vec-model/v2.2-proof/best_fp16.pt` (`91.20 MB`), sans modifier `best_fp16.pt` racine (`v0.8` intact).
+  - **Checkpoint archivé** : `PerfectWin/rix-model/v2.2-proof/best_fp16.pt` (`91.20 MB`), sans modifier `best_fp16.pt` racine (`v0.8` intact).
 
 ### 9.2 Calibration sur validation (`Manche 050` + global, zéro fuite test)
 Meilleur checkpoint `v2.2` retenu à **`step = 500`** (`ema_score = 0.1292`, battant le meilleur `v2.1` `0.1321` ; `ema_F1 = 0.9103`).
@@ -325,9 +325,9 @@ Meilleur checkpoint `v2.2` retenu à **`step = 500`** (`ema_score = 0.1292`, bat
 | `USGS-CA / ID / NV` | 65 | Amélioré vs `v0.8` | **`83,7% / 96,2% / 90,3%`** | `0.915–0.972` | `0.923–0.971` | **`0.929–0.968`** | **`0.928–0.963`** |
 | `USGS-AZ / CO / UT` | 60 | `ARAND` amélioré sur CO/UT vs v2.1 | `91,5% / 81,3% / 75,4%` | `0.937–0.983` | `0.901–0.947` | `0.857–0.898` | `0.817–0.870` |
 
-### 9.4 Verdict scientifique `GeoRas2Vec v2.2`
+### 9.4 Verdict scientifique `RiX v2.2`
 1. **Premier modèle équilibré de la lignée** : `v2.2` est le premier modèle qui **bat `v0.8` partout à la fois** — sur **`TEST COMPLET`** (`ARAND 0.1160`, `surface 89.99%`, `grandes 85.49%`, `petites 71.40%`, `F1 0.897`), sur **`GMNA / real`** (`F1 = 0.904`), sur **`BRGM-50k / real`** (`F1 = 0.477` à `0.3` et **`0.662`** au seuil calibré `0.15` — soit **×2.0 vs `v0.8`** et **×3.3 vs `v2.1`**), et sur les **deux stress tests**.
-2. **Stabilité validée pour les étapes suivantes** : `GeoRas2Vec v2.2` (`RIX-VISION`) atteint déjà les objectifs MVP d'Arkheox RiX sur les métriques raster (`surface ≈ 90 % ≥ 85 %`, `F1 failles ≈ 0.89–0.90 ≥ 0.80`) et constitue désormais une référence **stable et reproductible** prête pour :
+2. **Stabilité validée pour les étapes suivantes** : `RiX v2.2` (`RIX-VISION`) atteint déjà les objectifs MVP d'Arkheox RiX sur les métriques raster (`surface ≈ 90 % ≥ 85 %`, `F1 failles ≈ 0.89–0.90 ≥ 0.80`) et constitue désormais une référence **stable et reproductible** prête pour :
    - un benchmark équitable contre **Goldman / Graham Lederer et al. (DARPA / USGS)** sur cartes réelles communes jamais vues ;
    - la construction du pipeline topologique **Arkheox RiX Phase 1** (`RIX-CORE` Hann 2D + `RIX-TOPOLOGY` `100 % ST_IsValid` + `RIX-EXPORT` `.gpkg`) ;
    - puis, si souhaité, le passage à l'échelle du dataset (**×5 → ×10**) avec de nouveaux départements BRGM réels.
@@ -342,15 +342,15 @@ Fichiers CSV/JSON archivés dans [`docs/results_v22_proof/`](results_v22_proof/)
 > **3 réserves scientifiques obligatoires (à respecter strictement dans tout article / preprint EarthArXiv)** :
 > 1. **Pas les mêmes cartes que DARPA** : le score `0.543` (`GMNA / real`) vs `0.560` (médian Goldman & Graham Lederer 2025) n'est **pas** mesuré sur les mêmes cartes. On ne peut donc **pas** affirmer que `v2.2` « atteint ou bat » DARPA tant que le modèle n'a pas été évalué sur leur jeu d'évaluation officiel `evaluation.tar.gz` + `Evaluation_Answer_Key.zip` (qui nécessite un compte gratuit USGS ScienceBase). Les chiffres publiés ci-dessous servent uniquement de **repères indicatifs inter-datasets** avec la même formule de scoring.
 > 2. **Polygones (`0.924–0.932`) = qualité des contours uniquement (étiquettes oracle)** : pour calculer un F1 par unité géologique sans lire la légende, chaque polygone prédit a reçu l'étiquette de la classe majoritaire de la vérité terrain. Ce chiffre mesure donc **uniquement la précision géométrique des contours/frontières**, **pas** la reconnaissance sémantique des unités géologiques (contrairement à DARPA/LOAM/TOPAZ qui identifient chaque unité via la légende).
-> 3. **Temps d'exécution : tuile vs carte entière** : `0.37 s` est le temps d'inférence **par tuile `512×512`** (sur NVIDIA L4), tandis que les `~25 min` de `DIGMAPPER` portent sur **une carte entière** (`~10 000 × 10 000 px` sur T4, incluant découpage, légende, géoréférencement et vectorisation). Sur une carte entière `10 000 × 10 000 px` (≈ 676 tuiles à stride 384 + mutex watershed + vectorisation), le temps réel de `GeoRas2Vec v2.2` est à mesurer de bout en bout sur carte complète (estimation `~4–6 min` sur L4, soit un ordre de grandeur de ~4–6×, et non « 30× »).
+> 3. **Temps d'exécution : tuile vs carte entière** : `0.37 s` est le temps d'inférence **par tuile `512×512`** (sur NVIDIA L4), tandis que les `~25 min` de `DIGMAPPER` portent sur **une carte entière** (`~10 000 × 10 000 px` sur T4, incluant découpage, légende, géoréférencement et vectorisation). Sur une carte entière `10 000 × 10 000 px` (≈ 676 tuiles à stride 384 + mutex watershed + vectorisation), le temps réel de `RiX v2.2` est à mesurer de bout en bout sur carte complète (estimation `~4–6 min` sur L4, soit un ordre de grandeur de ~4–6×, et non « 30× »).
 
 ### 10.1 Protocole complet & traçabilité (pour rédaction autonome de l'article)
 - **Code source exact** : [`eval/benchmark_darpa_usgs.py`](../eval/benchmark_darpa_usgs.py) + lanceur [`scripts/runpod_darpa_bench.sh`](../scripts/runpod_darpa_bench.sh) (branche `dev`, commit `1b5209e`).
 - **Infrastructure d'exécution** : RunPod Secure Cloud, `1× NVIDIA L4` (`24 GB VRAM`), pod `gff1buev9iib67`, durée totale `8.5 min`, coût `$0.10`, auto-supprimé (`pods=[]`, `$0.00/h`).
 - **Checkpoints comparés** :
-  - `GeoRas2Vec v0.8` : `PerfectWin/georas2vec-model/best_fp16.pt` (baseline publique).
-  - `GeoRas2Vec v2.2` : `PerfectWin/georas2vec-model/v2.2-proof/best_fp16.pt` (fine-tuné sur Mini-Dataset v3, seuils testés : `0.30` standard et `0.15` calibré uniquement sur validation `Manche 050`, zéro fuite test).
-- **Données réellement évaluées** : split `test` gelé de `tonywinter/georas2vec-v3-mini` (`test-00000.parquet`, `367` tuiles `512×512` jamais vues à l'entraînement), séparé strictement en :
+  - `RiX v0.8` : `PerfectWin/rix-model/best_fp16.pt` (baseline publique).
+  - `RiX v2.2` : `PerfectWin/rix-model/v2.2-proof/best_fp16.pt` (fine-tuné sur Mini-Dataset v3, seuils testés : `0.30` standard et `0.15` calibré uniquement sur validation `Manche 050`, zéro fuite test).
+- **Données réellement évaluées** : split `test` gelé de `tonywinter/rix-exam-v3` (`test-00000.parquet`, `367` tuiles `512×512` jamais vues à l'entraînement), séparé strictement en :
   - **`GMNA / real` (`30` tuiles)** : vrais scans papier 300 dpi de la *Geologic Map of North America* (GSA/USGS), avec vérité terrain vectorielle officielle.
   - **`BRGM-50k / real` (`80` tuiles)** : vrais scans papier BRGM 1:50 000 du Calvados (`014`, série jamais vue en entraînement, fond topo très dense), avec vérité terrain vectorielle officielle BRGM.
   - **`ALL REAL SCANS` (`110` tuiles)** : réunion stricte des `30` scans `GMNA` + `80` scans `BRGM-50k` (**0 % synthétique**).
@@ -369,12 +369,12 @@ Fichiers CSV/JSON archivés dans [`docs/results_v22_proof/`](results_v22_proof/)
 |---|---|---|---:|---:|---:|---:|---:|
 | *Repère publié : Goldman & Lederer (2025, DOI 10.1016/j.acags.2025.100274)* | *Cartes DARPA AI4CMA (différentes)* | *Prompt-based* | *`0.560`* | *—* | *—* | *—* | *—* |
 | *Repère publié : DIGMAPPER `LDTR` (2025, arXiv:2506.16006v1)* | *10 cartes DARPA (Exc. / Good / Fair)* | *Graph Transformer* | *—* | *`0.88 / 0.73 / 0.40`* | *`0.95 / 0.93 / 0.24`* | *—* | *—* |
-| `GeoRas2Vec v0.8` — `GMNA / real` (`30` tuiles) | **Vrais scans** | Zero-prompt (`0.30`) | `0.206` | `0.908` | `0.386` | `0.532` | `0.634` |
-| **`GeoRas2Vec v2.2`** — **`GMNA / real`** (`30` tuiles) | **Vrais scans** | **Zero-prompt (`0.30`)** | **`0.543`** *(+33.7 pts)* | **`0.846`** | **`0.868`** | **`0.941`** | **`0.892`** |
-| `GeoRas2Vec v0.8` — `BRGM-50k / real` (`80` tuiles) | **Vrais scans** | Zero-prompt (`0.30`) | `0.000` | `0.378` | `0.193` | `0.000` | `0.266` |
-| **`GeoRas2Vec v2.2`** — **`BRGM-50k / real`** (`80` tuiles) | **Vrais scans** | **Zero-prompt (cal `0.15`)** | **`0.323`** *(+32.3 pts)* | **`0.765`** | **`0.481`** | **`0.636`** | **`0.621`** |
-| **`GeoRas2Vec v2.2`** — **`ALL REAL SCANS`** (`110` tuiles) | **Vrais scans (0% synth.)** | **Zero-prompt (cal `0.15`)** | **`0.367`** *(v0.8: `0.054`)* | **`0.784`** | **`0.606`** | **`0.767`** | **`0.705`** |
-| `GeoRas2Vec v2.2` — `TEST COMPLET` (`367` tuiles) | Mixte (110 réels + 257 synth.) | Zero-prompt (`0.30` / `0.15`) | `0.738` / `0.705` | `0.880` / `0.884` | `0.853` / `0.885` | `0.957` / `0.956` | `0.867` / `0.894` |
+| `RiX v0.8` — `GMNA / real` (`30` tuiles) | **Vrais scans** | Zero-prompt (`0.30`) | `0.206` | `0.908` | `0.386` | `0.532` | `0.634` |
+| **`RiX v2.2`** — **`GMNA / real`** (`30` tuiles) | **Vrais scans** | **Zero-prompt (`0.30`)** | **`0.543`** *(+33.7 pts)* | **`0.846`** | **`0.868`** | **`0.941`** | **`0.892`** |
+| `RiX v0.8` — `BRGM-50k / real` (`80` tuiles) | **Vrais scans** | Zero-prompt (`0.30`) | `0.000` | `0.378` | `0.193` | `0.000` | `0.266` |
+| **`RiX v2.2`** — **`BRGM-50k / real`** (`80` tuiles) | **Vrais scans** | **Zero-prompt (cal `0.15`)** | **`0.323`** *(+32.3 pts)* | **`0.765`** | **`0.481`** | **`0.636`** | **`0.621`** |
+| **`RiX v2.2`** — **`ALL REAL SCANS`** (`110` tuiles) | **Vrais scans (0% synth.)** | **Zero-prompt (cal `0.15`)** | **`0.367`** *(v0.8: `0.054`)* | **`0.784`** | **`0.606`** | **`0.767`** | **`0.705`** |
+| `RiX v2.2` — `TEST COMPLET` (`367` tuiles) | Mixte (110 réels + 257 synth.) | Zero-prompt (`0.30` / `0.15`) | `0.738` / `0.705` | `0.880` / `0.884` | `0.853` / `0.885` | `0.957` / `0.956` | `0.867` / `0.894` |
 
 ### 10.3 Polygones : qualité géométrique des contours (`oracle label`, hors reconnaissance d'unités)
 
@@ -383,26 +383,26 @@ Fichiers CSV/JSON archivés dans [`docs/results_v22_proof/`](results_v22_proof/)
 | *Repère publié : Goldman & Lederer (2025)* | *Reconnaissance d'unités (prompt-based, cartes DARPA)* | *`0.770`* | *—* | *—* | *—* |
 | *Repère publié : LOAM (ACM SIGSPATIAL 2023)* | *Reconnaissance d'unités (prompt-based, cartes DARPA)* | *`0.809`* | *—* | *—* | *—* |
 | *Repère publié : DIGMAPPER `TOPAZ` (2025)* | *Reconnaissance d'unités (Exc. / Good / Fair, cartes DARPA)* | *`0.98 / 0.77 / 0.28`* | *`0.95 / 0.63 / 0.17`* | *—* | *—* |
-| **`GeoRas2Vec v2.2`** — **`GMNA / real`** (`30` vrais scans) | **Contours uniquement (zero-prompt + oracle label)** | **`0.929`** | **`0.868`** | `0.082` | `95,7 %` |
-| **`GeoRas2Vec v2.2`** — **`BRGM-50k / real`** (`80` vrais scans) | **Contours uniquement (zero-prompt + oracle label)** | **`0.924`** | **`0.859`** | `0.136` | `86,5 %` |
-| **`GeoRas2Vec v2.2`** — **`ALL REAL SCANS`** (`110` vrais scans) | **Contours uniquement (zero-prompt + oracle label)** | **`0.926`** | **`0.862`** | `0.121` | `89,0 %` |
-| `GeoRas2Vec v2.2` — `TEST COMPLET` (`367` tuiles mixtes) | Contours uniquement (zero-prompt + oracle label) | `0.932` | `0.873` | `0.116` | `90,0 %` |
+| **`RiX v2.2`** — **`GMNA / real`** (`30` vrais scans) | **Contours uniquement (zero-prompt + oracle label)** | **`0.929`** | **`0.868`** | `0.082` | `95,7 %` |
+| **`RiX v2.2`** — **`BRGM-50k / real`** (`80` vrais scans) | **Contours uniquement (zero-prompt + oracle label)** | **`0.924`** | **`0.859`** | `0.136` | `86,5 %` |
+| **`RiX v2.2`** — **`ALL REAL SCANS`** (`110` vrais scans) | **Contours uniquement (zero-prompt + oracle label)** | **`0.926`** | **`0.862`** | `0.121` | `89,0 %` |
+| `RiX v2.2` — `TEST COMPLET` (`367` tuiles mixtes) | Contours uniquement (zero-prompt + oracle label) | `0.932` | `0.873` | `0.116` | `90,0 %` |
 
 ### 10.4 Ce qu'il reste à faire avant soumission EarthArXiv
 1. **Évaluation sur cartes communes exactes** : créer un compte gratuit USGS ScienceBase pour télécharger `evaluation.tar.gz` + `Evaluation_Answer_Key.zip` et lancer `eval/benchmark_darpa_usgs.py --darpa-dir ...` dessus (comparaison 100 % sur les mêmes cartes).
 2. **Benchmark de vitesse sur carte entière** : chronométrer le pipeline complet (inférence tuilée Hann 2D + mutex watershed + vectorisation GeoPackage) sur une feuille complète `~10 000 × 10 000 px` afin de comparer honnêtement au `~25 min/carte` de DIGMAPPER.
 3. **Passage à l'échelle du dataset (`×5 → ×10`)** : diversifier les vrais scans multi-pays / multi-instituts (BRGM, USGS, BGS, BGR, etc.) et entraîner le modèle final avant publication.
 
-Fichiers bruts archivés dans [`docs/results_benchmark_darpa/`](results_benchmark_darpa/) et sur Hugging Face (`PerfectWin/georas2vec-model/darpa-benchmark/`).
+Fichiers bruts archivés dans [`docs/results_benchmark_darpa/`](results_benchmark_darpa/) et sur Hugging Face (`PerfectWin/rix-model/darpa-benchmark/`).
 
 ---
 
 ## 11. Dataset Global v4 (43 040 tuiles, 6 continents, 10 régimes difficiles) & Architecture v2.3 (`UnitEmbedHead` + `.gpkg` épuré) — 25 décembre 2026
 
-### 11.1 Construction & Contrôle Qualité du Dataset Global v4 (`PerfectWin/georas2vec-v4`)
+### 11.1 Construction & Contrôle Qualité du Dataset Global v4 (`PerfectWin/rix-dataset-v4`)
 - **Objectif** : passer à l'échelle multi-continents et multi-dégradations pour rendre le modèle robuste aux cartes scannées du monde entier (vieux papier jauni/taché, plis, fond topo dense avec routes/villes/courbes, hillshade, couleurs proches, mauvais scan JPEG/flou), tout en **préservant intact** le banc de test gelé `v3_mini` (`367` tuiles dont `110` vrais scans BRGM Calvados `014` + GMNA) et sans aucune fuite spatiale ni doublon.
-- **Infrastructure & coût** : généré sur **Lightning AI CPU (`cpu-4`, 364 Go disque)** via [`dataset/build_v4_global.py`](../dataset/build_v4_global.py) et [`scripts/lightning_build_v4.sh`](../scripts/lightning_build_v4.sh) (job `v4-global-build-5`, ~38 min, **coût : `0,00 $`**, extinction automatique).
-- **Hébergement** : **`PerfectWin/georas2vec-v4`** (Hugging Face Datasets privé, **44 shards Parquet Zstd**, `index.csv`, `qc_report_v4.json`, `v4_visual_check.png`).
+- **Infrastructure & coût** : généré sur **Lightning AI CPU (`cpu-4`, 364 Go disque)** via [`dataset/build_v4_global.py`](../dataset/build_v4_global.py) et [`scripts/archive/lightning_build_v4.sh`](../scripts/archive/lightning_build_v4.sh) (job `v4-global-build-5`, ~38 min, **coût : `0,00 $`**, extinction automatique).
+- **Hébergement** : **`PerfectWin/rix-dataset-v4`** (Hugging Face Datasets privé, **44 shards Parquet Zstd**, `index.csv`, `qc_report_v4.json`, `v4_visual_check.png`).
 - **Bilan quantitatif exact (`qc_report_v4.json`)** :
   - **Total** : **`43 040` tuiles uniques** (**`×6,52`** par rapport au dataset v1 de 6 600 tuiles, **`×12,67`** par rapport au mini-dataset v3 de 3 398 tuiles, **0 doublon** vérifié par `seen_ids`).
   - **Splits spatiaux stricts (zéro fuite)** : `train = 39 410` (`91,6 %`), `validation = 1 778` (`4,1 %`), `test = 1 852` (`4,3 %`).
@@ -418,15 +418,15 @@ Fichiers bruts archivés dans [`docs/results_benchmark_darpa/`](results_benchmar
 - **Contrôle visuel direct** : planche 16 tuiles [`docs/results_v4_dataset/v4_z8z9_visual_check.png`](results_v4_dataset/v4_z8z9_visual_check.png) inspectée visuellement — palettes papier réalistes vérifiées, failles pleines/pointillées nettes, plis, ombrages, fonds topo et pièges couleurs proches conformes aux attentes.
 
 ### 11.2 Architecture `v2.3` (`UnitEmbedHead` contrastive) & Export GeoPackage épuré
-1. **Tête contrastive [`UnitEmbedHead`](../georas2vec/modules_v2.py)** (`+16 208` paramètres seulement, soit `+0,036 %` de surcoût, `detach_trunk=True`) :
+1. **Tête contrastive [`UnitEmbedHead`](../rix/modules_v2.py)** (`+16 208` paramètres seulement, soit `+0,036 %` de surcoût, `detach_trunk=True`) :
    - Produit un descripteur par pixel L2-normalisé `E(y, x) ∈ S^{15}` combinant les caractéristiques décodeur + la plaque couleur nettoyée Lab + le Lab brut.
    - Entraînée par `unit_embed_contrastive_loss` (invariance intra-polygone sous plis/ombres/topo + rapprochement inter-polygones de même plaque propre + séparation des unités distinctes).
    - **Validation locale CPU (commit `5e9d32f`)** :
      - Warm-start exact `v2.2 → v2.3` (`missing = 8` clés uniquement dans `unit_embed_head`, écart de sortie principale avant entraînement = `0.00e+00`).
      - Preuve d'apprentissage sur polygone identique fortement assombri (`×0.68`) : perte contrastive `0.4681 → 0.0002` en 30 pas CPU ; `propagate_codes_with_embeddings` retrouve le code `Qv` avec `conf = 1.0`.
-2. **Table attributaire `.gpkg` épurée par défaut** dans [`georas2vec/pipeline.py`](../georas2vec/pipeline.py) (`finish(..., debug_attrs=False)`) :
+2. **Table attributaire `.gpkg` épurée par défaut** dans [`rix/pipeline.py`](../rix/pipeline.py) (`finish(..., debug_attrs=False)`) :
    - Par défaut : uniquement `['id', 'code', 'name', 'age', 'lithology', 'legend_colour', 'geometry']` (zéro colonne de diagnostic bruyante).
-   - Mode diagnostic optionnel (`debug_attrs=True` ou `GEORAS2VEC_DEBUG_ATTRS=1`) : réactive `source`, `confidence`, `text_read`, `suggestions`, `map_colour`, `area_km2`.
+   - Mode diagnostic optionnel (`debug_attrs=True` ou `RIX_DEBUG_ATTRS=1`) : réactive `source`, `confidence`, `text_read`, `suggestions`, `map_colour`, `area_km2`.
 
 Fichiers bruts archivés dans [`docs/results_v4_dataset/`](results_v4_dataset/).
 
@@ -436,8 +436,8 @@ Fichiers bruts archivés dans [`docs/results_v4_dataset/`](results_v4_dataset/).
 
 ### 12.1 Protocole & Coût
 - **Infrastructure** : RunPod `NVIDIA RTX A5000 (24 Go VRAM, SECURE)` (`0,27 $/h`, pod `miqn13xja3yyeh`), durée totale **`73,05 min`**, coût **`~0,365 $`**, auto-détruit proprement (`pods = []`, solde restant **`2,2778 $`**).
-- **Entraînement** : warm-start `v2.2-proof/best_fp16.pt → v2.3` (`UnitEmbedHead`, `detach_trunk=True`), `6 000` pas (`batch=4×2=8`, `crop=448`, `lr=1.2e-4`, `w_unit_emb=0.25`) sur `PerfectWin/georas2vec-v4` (`43 040` tuiles).
-- **Artefacts uploadés** : `PerfectWin/georas2vec-model/v2.3/` (`best_fp16.pt`, `metrics.json`, `history.csv`, `v23_test_metrics.csv`, `v23_calibrated_test_metrics.csv`, `v23_visual_check.png`, `run.log`) — **sans toucher `best_fp16.pt` (v0.8) ni `v2.2-proof/best_fp16.pt`**.
+- **Entraînement** : warm-start `v2.2-proof/best_fp16.pt → v2.3` (`UnitEmbedHead`, `detach_trunk=True`), `6 000` pas (`batch=4×2=8`, `crop=448`, `lr=1.2e-4`, `w_unit_emb=0.25`) sur `PerfectWin/rix-dataset-v4` (`43 040` tuiles).
+- **Artefacts uploadés** : `PerfectWin/rix-model/v2.3/` (`best_fp16.pt`, `metrics.json`, `history.csv`, `v23_test_metrics.csv`, `v23_calibrated_test_metrics.csv`, `v23_visual_check.png`, `run.log`) — **sans toucher `best_fp16.pt` (v0.8) ni `v2.2-proof/best_fp16.pt`**.
 
 ### 12.2 Comparaison honnête `v0.8` vs `v2.2` vs `v2.3` sur le banc de test gelé (`367` tuiles + `120` stress)
 
@@ -475,8 +475,8 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
 | **`v2.1-proof`** | Kaggle `1× NVIDIA Tesla T4` (16 Go) | `v3_mini` (`3 398` tuiles) | `800 sep + 4 500` (`8`) | **`2,48 h`** (`148,9 min`) | `0,00 $` (quota Kaggle) | Validé (`GMNA F1 0.903`), archivé (`archive/georas2vec-v2.1`) |
 | **`v2.2-proof`** | RunPod `1× NVIDIA RTX A5000` (24 Go) | `v3_mini` (`3 398` tuiles) | `2 500` (`8`, warm-start `v2.1`) | **`0,56 h`** (`33,5 min`) | **`0,16 $`** | **MEILLEUR MODÈLE ACTUEL** (`BRGM 0.662`, `GMNA 0.904`, `LDTR real 0.767`) |
 | **Benchmark DARPA / LDTR** | RunPod `1× NVIDIA L4` (24 Go) | `367` tuiles test gelé (`110` réels) | Inférence seule (`v0.8` + `v2.2`) | **`0,23 h`** (`~14 min`) | **`0,10 $`** | Archivé Section 10 (`eval/benchmark_darpa_usgs.py`) |
-| **Dataset Global v4 (v4.0 initial)** | Lightning AI `cpu-4` (4 vCPU, 364 Go) | Macrostrat 6 continents + HF v1 + `v3_mini` | Génération `43 040` tuiles (`13,8 %` réels) | **`0,63 h`** (`~38 min`) | **`0,00 $`** | Remplacé par v4.1 ci-dessous (`PerfectWin/georas2vec-v4`) |
-| **Aspiration 40 dépts BRGM réels + fusion v4.1** | Lightning AI `cpu-4` (4 vCPU, 364 Go) | 40 nouveaux dépts BD Charm-50 + WMS `SCAN_D_GEOL50` | **`+11 230` vrais scans** → **`54 270` tuiles (`31,6 %` réels)** | **`2,25 h`** (`133 min` + `1,8 min` fusion) | **`0,00 $`** | **DATASET FINAL v4 ACTIF** (`PerfectWin/georas2vec-v4`, 56 shards, 0 doublon, 0 fuite) |
+| **Dataset Global v4 (v4.0 initial)** | Lightning AI `cpu-4` (4 vCPU, 364 Go) | Macrostrat 6 continents + HF v1 + `v3_mini` | Génération `43 040` tuiles (`13,8 %` réels) | **`0,63 h`** (`~38 min`) | **`0,00 $`** | Remplacé par v4.1 ci-dessous (`PerfectWin/rix-dataset-v4`) |
+| **Aspiration 40 dépts BRGM réels + fusion v4.1** | Lightning AI `cpu-4` (4 vCPU, 364 Go) | 40 nouveaux dépts BD Charm-50 + WMS `SCAN_D_GEOL50` | **`+11 230` vrais scans** → **`54 270` tuiles (`31,6 %` réels)** | **`2,25 h`** (`133 min` + `1,8 min` fusion) | **`0,00 $`** | **DATASET FINAL v4 ACTIF** (`PerfectWin/rix-dataset-v4`, 56 shards, 0 doublon, 0 fuite) |
 | `v2.3` *(essai 1 — dilué)* | RunPod `1× NVIDIA RTX A5000` (24 Go) | `v4.0` (`43 040` tuiles, non stratifié) | `6 000` (`8`, warm-start `v2.2`) | **`1,22 h`** (`73,1 min`) | **`0,37 $`** | **REJETÉ / À SUPPRIMER** (régression réels par dilution `86 %` synthétique) |
 | **`v2.3b` *(prévu ce soir)*** | Kaggle `1× NVIDIA Tesla T4` (16 Go) | **`v4.1` (`54 270` tuiles, `31,6 %` réels)**, `50 %` réels / `50 %` v4 | `6 000` (`8`, warm-start `v2.2`, `--no-unit-embed`) | **`~2,5–3,0 h`** *(estimé)* | **`0,00 $`** (quota Kaggle) | Remplacera et supprimera `v2.3` sur HF **uniquement** s'il bat `v2.2` sur vrais scans |
 
@@ -512,11 +512,11 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
   - Massif Armoricain / Poitou / Limousin / Bourgogne : `022, 035, 044, 056, 085, 079, 087, 003, 016, 071`
 - **Exécution & fusion sécurisée (`0,00 $`)** :
   - Aspiration via [`dataset/scrape_brgm_real_40deps.py`](../dataset/scrape_brgm_real_40deps.py) (job Lightning AI CPU `brgm-real-40deps-3`, `40/40` départements OK, `12` shards).
-  - Fusion dans `PerfectWin/georas2vec-v4` via [`dataset/merge_brgm_into_v4.py`](../dataset/merge_brgm_into_v4.py) (job Lightning AI CPU `merge-brgm40-into-v4`, **`1,8 min`**, **`0,00 $`**) :
+  - Fusion dans `PerfectWin/rix-dataset-v4` via [`dataset/merge_brgm_into_v4.py`](../dataset/merge_brgm_into_v4.py) (job Lightning AI CPU `merge-brgm40-into-v4`, **`1,8 min`**, **`0,00 $`**) :
     - **`+11 230` nouveaux vrais scans BRGM** ajoutés (`data/train-00040.parquet` à `data/train-00051.parquet`).
     - **`0` doublon** (`brgm40_skipped_dup = 0`), **`0` fuite** (`brgm40_skipped_forbidden = 0`).
     - Dépôt temporaire `PerfectWin/georas2vec-real-brgm` supprimé proprement après vérification de l'intégrité des 12 nouveaux shards + `index.csv` + `qc_report_v4.json`.
-- **État final vérifié de `PerfectWin/georas2vec-v4` (`docs/results_v4_dataset/qc_report_v4.json`)** :
+- **État final vérifié de `PerfectWin/rix-dataset-v4` (`docs/results_v4_dataset/qc_report_v4.json`)** :
   - **Total** : **`54 270` tuiles uniques** (**`×8,22`** vs v1, **`×15,97`** vs `v3_mini`).
   - **Vrais scans papier** : **`17 148` tuiles (`31,6 %` du dataset)** vs `37 122` synthétiques (`68,4 %`).
   - **Splits** : `train = 50 640` | `validation = 1 778` | `test = 1 852` (banc de test gelé `v3_mini` de 367 tuiles strictement intact).

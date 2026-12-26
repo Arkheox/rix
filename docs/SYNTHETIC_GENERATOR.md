@@ -47,5 +47,5 @@ styles régional et atlas ont été contrôlés à l'œil face à GMNA, pas mesu
 python dataset/verify_realism.py --real DOSSIER_REEL --syn nouveau=DOSSIER_SYN --out rapport.json
 ```
 
-Compter quelques secondes par tuile et par cœur, plus le premier téléchargement du fond, gardé dans `GEORAS_TOPO_CACHE` (défaut
-`~/.cache/georas2vec/topo`). Sans réseau, le fond fractal prend le relais ; `topo="offline"` l'impose.
+Compter quelques secondes par tuile et par cœur, plus le premier téléchargement du fond, gardé dans `RIX_TOPO_CACHE` (défaut
+`~/.cache/rix/topo`). Sans réseau, le fond fractal prend le relais ; `topo="offline"` l'impose.

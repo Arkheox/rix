@@ -1,4 +1,4 @@
-"""Constructeur du Dataset GeoRas2Vec v3 (mini-jeu 4k -> Palier A 33k x5 -> Palier B 66k x10).
+"""Constructeur du Dataset RiX v3 (mini-jeu 4k -> Palier A 33k x5 -> Palier B 66k x10).
 
 Corrige tous les défauts identifiés lors de l'audit du dataset v2.0 sur Hugging Face :
 1. Zéro fuite spatiale : réutilise strictement les mêmes paramètres `BlockSplit` que `build_config.json` (seed=2026)
@@ -29,7 +29,7 @@ from skimage.color import rgb2lab
 from skimage.registration import phase_cross_correlation
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import aug_v3 as A3
 import build_tiles as G
@@ -460,7 +460,7 @@ def audit_v3_dir(out_dir):
 if __name__ == "__main__":
     import argparse
 
-    ap = argparse.ArgumentParser(description="Constructeur & auditeur Dataset GeoRas2Vec v3")
+    ap = argparse.ArgumentParser(description="Constructeur & auditeur Dataset RiX v3")
     ap.add_argument("--sample-dir", default="/home/antigravity/georas_work/hf_sample")
     ap.add_argument("--out-dir", default="/home/antigravity/georas_work/dataset_v3_qc")
     ap.add_argument("--copies-per-train", type=int, default=4)

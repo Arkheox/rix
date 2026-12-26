@@ -1,5 +1,5 @@
 """Régénération des tuiles synthétiques du Dataset v4 avec le nouveau moteur encre-par-encre,
-poussée STRICTEMENT sur la branche HF `regen` de `PerfectWin/georas2vec-v4` (jamais sur `main`).
+poussée STRICTEMENT sur la branche HF `regen` de `PerfectWin/rix-dataset-v4` (jamais sur `main`).
 
 Règles strictes :
 - Ne touche JAMAIS à la branche `main` (révision de référence `f2d57883` intacte).
@@ -29,7 +29,7 @@ import pyarrow.parquet as pq
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import aug_v3 as A3
 import build_tiles as G
@@ -293,7 +293,7 @@ def _load_px_lookup(tok: str) -> dict:
 
 def run_repair_reals(args):
     """Trie ligne par ligne (`kind == 'real'` pour train, + TOUT validation et test) depuis `main` de
-    `PerfectWin/georas2vec-v4`, complète `ink_bm` et `px_size_m` sur les tuiles réelles incomplètes
+    `PerfectWin/rix-dataset-v4`, complète `ink_bm` et `px_size_m` sur les tuiles réelles incomplètes
     SANS toucher aux images (vérification octet pour octet), et écrit avec `V3_ARROW_SCHEMA` sur `regen`."""
     assert args.hf_branch != "main", "REFUS DE SÉCURITÉ : ne jamais pousser directement sur main !"
     from huggingface_hub import HfApi, hf_hub_download
@@ -430,7 +430,7 @@ def main():
     ap.add_argument("--out-dir", default="/tmp/regen_v4")
     ap.add_argument("--raw-dir", default="")
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--push-hf", default="PerfectWin/georas2vec-v4")
+    ap.add_argument("--push-hf", default="PerfectWin/rix-dataset-v4")
     ap.add_argument("--hf-branch", default="regen")
     args = ap.parse_args()
 

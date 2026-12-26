@@ -1,4 +1,4 @@
-"""Banc d'ablation CPU contrôlé et reproductible pour GeoRas2Vec v2.
+"""Banc d'ablation CPU contrôlé et reproductible pour RiX v2.
 
 Usage :
     python training/ablate_cpu.py --variants multi_label,aux_bd
@@ -17,7 +17,7 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training")]
 
 import aug_v3 as A3
 import gc_model as M
@@ -173,7 +173,7 @@ def run_variant(name, params, tr_rows, te_rows, steps=55, crop=160, sep_steps=15
         offsets=M.OFFSETS,
         version="2.1",
     )
-    m = M2.GeoRas2VecV2(cfg, pretrained=False).train()
+    m = M2.RixV2(cfg, pretrained=False).train()
     n_params = sum(p.numel() for p in m.parameters()) / 1e6
 
     ds = T2.GeoV2TrainDataset(
@@ -208,7 +208,7 @@ def run_variant(name, params, tr_rows, te_rows, steps=55, crop=160, sep_steps=15
 
     # Phase B : entraînement du segmenteur (et dégel optionnel du séparateur)
     m.set_separator_trainable(False)
-    loss_fn = M2.GeoRas2VecLossV2(
+    loss_fn = M2.RixLossV2(
         fault_pos_weight=f_pw,
         w_fault=w_fault,
         w_boundary=w_boundary,

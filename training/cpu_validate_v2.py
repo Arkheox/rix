@@ -1,4 +1,4 @@
-"""Validation rigoureuse sur CPU de l'algorithme GeoRas2Vec v2 AVANT tout entraînement RunPod.
+"""Validation rigoureuse sur CPU de l'algorithme RiX v2 AVANT tout entraînement RunPod.
 
 3 portes de validation fixées à l'avance (Go/No-Go) :
   - Porte 1 : Shapes, warm-start exact v0.8 (écart < 1e-5), gradients end-to-end (y compris Self-Attention),
@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training")]
 
 import aug_v3 as A3
 import gc_model as M
@@ -39,13 +39,13 @@ def gate1_architecture_and_warmstart():
 
     # 1a. Warm-start exact v0.8 -> v2 (avec sep_multi_label=False pour vérifier identité exacte au pas 0)
     cfg08 = {**M.CFG, "arch": "unetpp", "encoder": "resnet18", "sep": True}
-    m08 = M.GeoRas2VecNet(cfg08, pretrained=False).eval()
+    m08 = M.RixNet(cfg08, pretrained=False).eval()
     m08.sep = SP0.Separator(encoder="resnet18", pretrained=False).eval()
     cfg2 = dict(
         arch="unetpp", encoder="resnet18", sep_encoder="resnet18", sep=True,
         sep_global_context=True, sep_multi_label=False, aux_boundary=True, offsets=M.OFFSETS,
     )
-    m2 = M2.GeoRas2VecV2(cfg2, pretrained=False).eval()
+    m2 = M2.RixV2(cfg2, pretrained=False).eval()
     m2.load_v08_checkpoint(m08.state_dict())
     with torch.no_grad():
         y08 = m08(x)
@@ -56,7 +56,7 @@ def gate1_architecture_and_warmstart():
 
     # 1b. Flux de gradients end-to-end (séparateur + Self-Attention + segmenteur + tête frontières)
     cfg2_ml = {**cfg2, "sep_multi_label": True}
-    m = M2.GeoRas2VecV2(cfg2_ml, pretrained=False).train()
+    m = M2.RixV2(cfg2_ml, pretrained=False).train()
     m.set_separator_trainable(True)
     # Fixe gamma != 0 sur un test pour vérifier aussi que les couches internes de ctx reçoivent des gradients
     m.sep.ctx.gamma.data.fill_(0.1)
@@ -66,7 +66,7 @@ def gate1_architecture_and_warmstart():
     assert out["plate"].shape == (2, 3, 128, 128)
     assert out["ink"].shape == (2, 7, 128, 128)
 
-    loss_fn = M2.GeoRas2VecLossV2()
+    loss_fn = M2.RixLossV2()
     aff = torch.randint(0, 2, (2, 10, 128, 128)).float()
     mask = torch.ones_like(aff)
     flt = torch.zeros(2, 1, 128, 128)
@@ -101,10 +101,10 @@ def gate2_overfit_proof(train_rows):
         arch="unetpp", encoder="resnet18", sep_encoder="resnet18", sep=True,
         sep_global_context=True, sep_multi_label=True, aux_boundary=True, offsets=M.OFFSETS,
     )
-    m = M2.GeoRas2VecV2(cfg, pretrained=False).train()
+    m = M2.RixV2(cfg, pretrained=False).train()
     m.set_separator_trainable(True)
     opt = T2.build_optimizer(m, lr=1.5e-3, sep_lr_scale=0.5)
-    loss_fn = M2.GeoRas2VecLossV2()
+    loss_fn = M2.RixLossV2()
 
     # Prépare un lot fixe 4 x 256 x 256 (avec fond topo sur 2 tuiles)
     xs, affs, masks, flts, hfs, bds, inks = [], [], [], [], [], [], []
@@ -179,7 +179,7 @@ def gate3_ab_benchmark(train_rows, test_rows, steps=60, batch_size=4, crop=256):
         arch="unetpp", encoder="resnet18", sep_encoder="resnet18", sep=True,
         sep_global_context=False, sep_multi_label=False, aux_boundary=False, offsets=M.OFFSETS,
     )
-    ma = M2.GeoRas2VecV2(cfg_a, pretrained=False).train()
+    ma = M2.RixV2(cfg_a, pretrained=False).train()
     # Dans v0.8 le séparateur est pré-entraîné séparément (15 pas ici) puis figé (steps pas segmenteur)
     ma.set_separator_trainable(True, freeze_bn=False)
     opt_sep_a = torch.optim.AdamW(ma.sep.parameters(), lr=1e-3, weight_decay=1e-4)
@@ -215,7 +215,7 @@ def gate3_ab_benchmark(train_rows, test_rows, steps=60, batch_size=4, crop=256):
         arch="unetpp", encoder="resnet18", sep_encoder="resnet18", sep=True,
         sep_global_context=True, sep_multi_label=True, aux_boundary=True, offsets=M.OFFSETS,
     )
-    mb = M2.GeoRas2VecV2(cfg_b, pretrained=False).train()
+    mb = M2.RixV2(cfg_b, pretrained=False).train()
     mb.set_separator_trainable(True, freeze_bn=False)
     opt_sep_b = torch.optim.AdamW(mb.sep.parameters(), lr=1e-3, weight_decay=1e-4)
     ds_b = T2.GeoV2TrainDataset(train_rows, steps=steps + 15, batch_size=batch_size, crop=crop,
@@ -235,7 +235,7 @@ def gate3_ab_benchmark(train_rows, test_rows, steps=60, batch_size=4, crop=256):
         l_s.backward(); opt_sep_b.step()
 
     # Phase 2 : co-entraînement conjoint (séparateur dégelé à LR x 0.1 avec BN stabilisé aux 2/3)
-    loss_fn_b = M2.GeoRas2VecLossV2(w_fault=0.55, w_boundary=0.15, w_sep=0.15)
+    loss_fn_b = M2.RixLossV2(w_fault=0.55, w_boundary=0.15, w_sep=0.15)
     mb.set_separator_trainable(False)
     opt_b = T2.build_optimizer(mb, lr=1e-3, sep_lr_scale=0.1)
     sched_b = torch.optim.lr_scheduler.OneCycleLR(opt_b, [1e-3, 1e-4], total_steps=steps, pct_start=0.1)

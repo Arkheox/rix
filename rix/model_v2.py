@@ -1,4 +1,4 @@
-"""Architecture v2 GeoRas2Vec : séparation de couches à contexte global + segmentation conjointe + pertes corrigées.
+"""Architecture v2 RiX : séparation de couches à contexte global + segmentation conjointe + pertes corrigées.
 
 Améliorations clés par rapport à v0.8 :
 1. Séparateur v2 (`SeparatorV2`) avec Self-Attention 2D globale et encre multi-label, dégelable en phase 2.
@@ -7,7 +7,7 @@ Améliorations clés par rapport à v0.8 :
    - 1 carte de probabilité de failles,
    - 1 tête auxiliaire de frontières haute-résolution (améliore le rappel des petites unités 40–200 px),
    - 4 classes optionnelles de types de failles (générique, normale, chevauchement, supposée).
-3. Perte corrigée (`GeoRas2VecLossV2`) :
+3. Perte corrigée (`RixLossV2`) :
    - Masque `has_fault_gt` : les sources sans couche de failles (GEO-LiM, Éthiopie) ne corrompent plus les failles,
    - Pondération douce petites unités (plafonnée x4) + OHEM 10 % sur les coupures difficiles (couleurs proches),
    - Supervision auxiliaire de frontières (BCE + Dice) et supervision conjointe optionnelle du séparateur.
@@ -105,7 +105,7 @@ def small_unit_weights(inst, offsets, max_w=1.8, ref_area=1200.0, max_offset=3):
     return mask
 
 
-class GeoRas2VecV2(nn.Module):
+class RixV2(nn.Module):
     """Réseau unifié v2 (séparateur global + segmenteur relationnel multi-tâches).
 
     En inférence standard (`return_aux=False`), renvoie exactement `B x (K+1) x H x W`
@@ -295,7 +295,7 @@ def _soft_dice_loss(prob, target, weight=None, eps=1.0, dims=(0, 2, 3)):
     return (1.0 - (2.0 * inter + eps) / (denom + eps)).mean()
 
 
-class GeoRas2VecLossV2(nn.Module):
+class RixLossV2(nn.Module):
     """Perte multi-tâches v2 calibrée pour Mutex Watershed et failles curvilignes :
     - Affinités non biaisées (BCE pondérée + Dice pondéré exact sur coupures),
     - Perte métrique optionnelle sur `d_emb` (attire même unité vers 0, repousse unités distinctes >= 1),

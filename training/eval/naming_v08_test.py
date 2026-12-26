@@ -1,6 +1,6 @@
 import os as _o, sys as _s
 _R = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..", "..") if "eval" in __file__ else _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..")
-_s.path[:0] = [_o.path.join(_R, "georas2vec"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
+_s.path[:0] = [_o.path.join(_R, "rix"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
 # Test du nommage v0.8 sur des zones réelles (vérité connue) :
 #   (a) légende actuelle (couleurs mesurées sur l'autre feuille), OCR générique
 #   (b) légende LUE AUTOMATIQUEMENT (notice USGS : cases + codes), OCR générique
@@ -12,7 +12,7 @@ from skimage.color import rgb2lab
 from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 sys.path.insert(0, "."); import pipeline as PL, code_reader as CR, legend_reader as LR
-W_ = os.environ.get("GEORAS2VEC_RAW", "data/world_dataset/")
+W_ = os.environ.get("RIX_RAW", "data/world_dataset/")
 canon = lambda c: CR.canon(re.sub(r"[\?\s]", "", str(c))).rstrip("*")
 
 
@@ -54,7 +54,7 @@ def evaluate(zone, lab, N, R):
 
 
 if __name__ == "__main__":
-    model = PL.load_model(os.environ.get("GEORAS2VEC_WEIGHTS", "best_fp16.pt")); reader = easyocr.Reader(["en"], gpu=False, verbose=False)
+    model = PL.load_model(os.environ.get("RIX_WEIGHTS", "best_fp16.pt")); reader = easyocr.Reader(["en"], gpu=False, verbose=False)
     res = []
     for zone in sys.argv[1:]:
         R = pickle.load(open(f"naming_cache/{zone}.pkl", "rb")); part, r0, c0 = zone.split("_")

@@ -2,7 +2,7 @@
 #   python e2e_test.py <modele.pt> <zone naming_cache/north_*.pkl> <sortie_dir> [tta]
 import sys, os, glob, pickle, re, time
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-sys.path[:0] = [os.path.join(_ROOT, "georas2vec"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
+sys.path[:0] = [os.path.join(_ROOT, "rix"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
 import numpy as np, pandas as pd, rasterio, easyocr
 from rasterio.windows import Window
 from skimage.color import rgb2lab
@@ -13,7 +13,7 @@ import build_tiles as G, pipeline as PL
 ckpt, region, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 TTA = len(sys.argv) > 4 and sys.argv[4] == "tta"
 os.makedirs(OUT, exist_ok=True)
-W = os.environ.get("GEORAS2VEC_RAW", "data/world_dataset/")
+W = os.environ.get("RIX_RAW", "data/world_dataset/")
 norm = lambda c: re.sub(r"[\*\?\s]", "", str(c))
 
 # --- légende : une case par code (couleur / motif imprimés, pris sur les zones SUD) + âge, lithologie

@@ -1,4 +1,4 @@
-"""Blocs architecturaux et pertes issus de la littérature vision par ordinateur pour GeoRas2Vec v2.
+"""Blocs architecturaux et pertes issus de la littérature vision par ordinateur pour RiX v2.
 
 Chaque bloc est conçu pour être activable indépendamment en ablation contrôlée et compatible
 warm-start (porte résiduelle à zéro possible lors du chargement d'un checkpoint v0.8) :

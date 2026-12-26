@@ -1,14 +1,16 @@
 <div align="center">
 
-# GeoRas2Vec
+# RiX
+
+**Raster Intelligence eXtraction**, by Arkheox. Formerly GeoRas2Vec.
 
 ### Scanned geological map → GIS vector map. Units, faults and names, in one command.
 
 **Raster in, GeoPackage out** (QGIS / ArcGIS): polygons of geological units, fault lines, and unit names read
 **only from the map itself and its legend**.
 
-[![Model](https://img.shields.io/badge/🤗%20Model-georas2vec--model-yellow)](https://huggingface.co/PerfectWin/georas2vec-model)
-[![Dataset](https://img.shields.io/badge/🤗%20Dataset-georas2vec-yellow)](https://huggingface.co/datasets/PerfectWin/georas2vec)
+[![Model](https://img.shields.io/badge/🤗%20Model-rix--model-yellow)](https://huggingface.co/PerfectWin/rix-model)
+[![Dataset](https://img.shields.io/badge/🤗%20Dataset-rix--dataset--v4-yellow)](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4)
 ![QGIS](https://img.shields.io/badge/QGIS-3.34%2B-green)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Version](https://img.shields.io/badge/version-0.8-informational)
@@ -16,7 +18,7 @@
 
 </div>
 
-![Real scanned maps: input, official vector map, GeoRas2Vec output](docs/img/results_real_scans.png)
+![Real scanned maps: input, official vector map, RiX output](docs/img/results_real_scans.png)
 
 ---
 
@@ -24,7 +26,7 @@
 
 Millions of geological maps exist only as paper sheets or scans. Turning one of them into a GIS layer is still
 done **by hand**: digitising every contact and every fault, then typing every unit code. That takes days to weeks per sheet.
-GeoRas2Vec does it automatically and records, for every name it writes, **where the name comes from and how sure it is**.
+RiX does it automatically and records, for every name it writes, **where the name comes from and how sure it is**.
 
 ## What you get
 
@@ -41,7 +43,7 @@ Attributes of `geology`:
 | column | meaning |
 |---|---|
 | `code` | unit code as printed on the map (empty when not identified) |
-| `name`, `age`, `lithology` | copied from **your legend** for that code. GeoRas2Vec finds the code; it never guesses an age or a lithology |
+| `name`, `age`, `lithology` | copied from **your legend** for that code. RiX finds the code; it never guesses an age or a lithology |
 | `source` | how the code was found: `read on the map`, `same colour as a unit read on the map`, `unidentified (probable suggestion)`, `unidentified`, `water / outside the map` |
 | `confidence` | probability that the code is right |
 | `text_read` | the text actually read by the OCR |
@@ -106,7 +108,7 @@ Result: on maps with a topographic background the area in the correct polygon go
 detection no longer degrades (F1 0.78–0.79 with or without background); on the French sheet the area goes from 70 %
 to 91 % and faults are found (F1 0.07 → 0.45). The price is 1.1 points on large units of clean small-scale scans;
 small units are better than with v0.7.
-v0.7 stays available: `GEORAS2VEC_REVISION=v0.7`.
+v0.7 stays available: `RIX_REVISION=v0.7`.
 
 ![Four continents](docs/img/results_continents.png)
 
@@ -118,7 +120,7 @@ End to end on a held-out 6144 × 6144 px region of the USGS *Geologic Map of Nor
 | | area named | names correct | area correctly named |
 |---|---|---|---|
 | names from text only | 65.9 % | 94.1 % | 62.0 % |
-| **+ colour propagation (GeoRas2Vec)** | **74.7 %** | **93.7 %** | **69.9 %** |
+| **+ colour propagation (RiX)** | **74.7 %** | **93.7 %** | **69.9 %** |
 
 > **Important — idealised legend.** In this experiment the legend colours were measured on the scan itself (median
 > colour of each unit's polygons elsewhere on the same map series), which is close to a perfect legend.
@@ -166,7 +168,7 @@ validation step by the user recovers more.</sub>
    second learned model judges the match safe. These names are flagged
    `source_nom = "même couleur qu'une unité lue sur la carte"`, so you always know where a name comes from.
 8. **Export**: the result is a GeoPackage with embedded QGIS styles. Polygons that cannot be named stay
-   *Unité non identifiée* and keep 3 suggestions. **GeoRas2Vec never writes a code that is not printed on the
+   *Unité non identifiée* and keep 3 suggestions. **RiX never writes a code that is not printed on the
    map or its legend.**
 
 Large maps are processed in blocks of 2048 px, so memory stays bounded. Propagation and the merging of
@@ -175,13 +177,13 @@ neighbouring polygons with the same code run over the whole map at once.
 ## Quick start
 
 ```bash
-git clone https://github.com/PerfectWin7777/georas2vec.git
-cd georas2vec
+git clone https://github.com/PerfectWin7777/rix.git
+cd rix
 pip install -r requirements.txt
 python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg            # add --lang fr for French names
 ```
 
-No legend CSV? Give an **image of the printed legend** (or a rectangle of the map) and GeoRas2Vec reads it
+No legend CSV? Give an **image of the printed legend** (or a rectangle of the map) and RiX reads it
 automatically: swatch boxes, unit codes (with a reader trained for geological codes: Є, Ʀ, superscripts, small capitals)
 and colours. Review the legend it read with `--save-legend`:
 
@@ -195,7 +197,7 @@ python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg --legend-box 12
   `lithologie`, and either the pixel box of the legend swatch (`x0,y0,x1,y1`, recommended) or its colour
   (`couleur_hex`). See [`examples/legende_exemple.csv`](examples/legende_exemple.csv).
 - The model files (≈ 100 MB) are downloaded once from
-  [Hugging Face](https://huggingface.co/PerfectWin/georas2vec-model). To work offline, put them in a folder and
+  [Hugging Face](https://huggingface.co/PerfectWin/rix-model). To work offline, put them in a folder and
   pass `--assets that_folder`.
 - `tests/qgis_check.py out.gpkg render.png` checks a GeoPackage with PyQGIS: layers, styles, geometry validity,
   overlaps and rendering.
@@ -206,12 +208,16 @@ A 2048 × 2048 px map takes about 3 minutes on a laptop CPU.
 
 ![Dataset overview](docs/img/dataset_overview.png)
 
-[PerfectWin/georas2vec](https://huggingface.co/datasets/PerfectWin/georas2vec) contains 6 600 tiles of
-512 × 512 px from **4 continents**. Each tile has pixel-exact unit instances and faults. Two kinds of tiles are
-mixed:
+[PerfectWin/rix-dataset-v4](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4) contains 54 572 tiles of
+512 × 512 px. Each tile has pixel-exact unit instances and faults. Two kinds of tiles are mixed:
 
-- real USGS GMNA scans;
-- official vector maps from 6 sources, rendered as realistic printed-and-scanned geological maps.
+- 17 450 real tiles, from BRGM 1:50 000 sheets and the USGS *Geologic Map of North America* (3 700 of them are
+  degraded copies);
+- 37 122 synthetic tiles: vector maps rendered as realistic printed-and-scanned geological maps by the generator
+  described below.
+
+It is split by geographic area into train (50 950), validation (1 770) and test (1 852). The released v0.8 model was
+trained before it, mainly on a first dataset of 6 600 tiles, shown in the figures of this section.
 
 The code that builds the tiles is in [`dataset/`](dataset/).
 
@@ -219,7 +225,7 @@ The code that builds the tiles is in [`dataset/`](dataset/).
 
 ## Synthetic map generator: near-real scanned maps
 
-Real scans with a matching official vector map are rare. GeoRas2Vec includes its own generator: it takes **any
+Real scans with a matching official vector map are rare. RiX includes its own generator: it takes **any
 geological vector map** and produces the scan a paper copy of it would have given, with pixel-exact ground truth.
 
 ![Real BRGM scan, new generator, previous generator](docs/img/synthetic_vs_real.jpg)
@@ -248,8 +254,8 @@ tuned on two other departments; an earlier, separate Calvados batch had revealed
 | classifier on deep features (50 % = cannot tell) | 50 % | **98 %** | 100 % |
 
 **Not identical yet**: a classifier trained for this task still recognises the synthetic tiles, mostly from the
-content of the topographic base. The effect on the trained network has not been measured yet, and the published
-datasets were built before this generator.
+content of the topographic base. The effect on the trained network has not been measured yet: the published
+models were trained before this generator.
 
 ```python
 import sys; sys.path.insert(0, "dataset")
@@ -270,7 +276,7 @@ and limits: [`docs/SYNTHETIC_GENERATOR.md`](docs/SYNTHETIC_GENERATOR.md) (in Fre
 
 | folder | content |
 |---|---|
-| `georas2vec/` | the pipeline: network, mutex watershed, vectorisation, OCR and naming, propagation, GeoPackage export |
+| `rix/` | the pipeline: network, mutex watershed, vectorisation, OCR and naming, propagation, GeoPackage export |
 | `scripts/vectorize.py` | command-line tool |
 | `tests/` | PyQGIS check of a produced GeoPackage |
 | `dataset/` | builds the training tiles (real scans and synthetic rendering, see [`docs/SYNTHETIC_GENERATOR.md`](docs/SYNTHETIC_GENERATOR.md)) |
@@ -281,7 +287,7 @@ and limits: [`docs/SYNTHETIC_GENERATOR.md`](docs/SYNTHETIC_GENERATOR.md) (in Fre
 
 - **Names**: a unit whose code is never printed (or never readable) on the map stays unnamed.
 - **Large background units**: on sea and ice areas the map prints many texts that are not the unit's code (seamount
-  labels, ages of the oceanic crust). GeoRas2Vec does not guess there: the right code is usually the first
+  labels, ages of the oceanic crust). RiX does not guess there: the right code is usually the first
   `suggestion` (e.g. `Q (50 %)` for the sea floor), to be confirmed by the user.
 - **Real printed legends**: matching a printed legend swatch to its polygons on the scan by colour is unreliable
   when the legend has hundreds of similar entries; pattern-aware matching is work in progress.
@@ -300,11 +306,11 @@ and limits: [`docs/SYNTHETIC_GENERATOR.md`](docs/SYNTHETIC_GENERATOR.md) (in Fre
 ## Citation
 
 ```bibtex
-@misc{tony2026georas2vec,
-  title  = {GeoRas2Vec: from scanned geological maps to vector units, faults and names},
+@misc{tony2026rix,
+  title  = {RiX: from scanned geological maps to vector units, faults and names},
   author = {Winter Tony},
   year   = {2026},
-  url    = {https://github.com/PerfectWin7777/georas2vec}
+  url    = {https://github.com/PerfectWin7777/rix}
 }
 ```
 

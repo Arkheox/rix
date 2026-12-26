@@ -1,19 +1,19 @@
-"""Test de preuve GPU GeoRas2Vec v2.1 vs v0.8 sur le Mini-Dataset v3 (warm-start, AMP FP16, EMA).
+"""Test de preuve GPU RiX v2.1 vs v0.8 sur le Mini-Dataset v3 (warm-start, AMP FP16, EMA).
 
 Phases :
   0. Évaluation exacte de la baseline `v0.8` sur TOUT le split `test` gelé (367 tuiles dont BRGM Calvados 014)
      + 2 stress tests (fond topo 60 tuiles, couleurs proches 60 tuiles).
   A. Warm-start bit-à-bit exact `v0.8 -> v2.1` + adaptation du séparateur multi-label (`sep_steps=800`).
      La perte `plate` L1 est strictement masquée (`plate_mask=0`) sur les scans réels sans plaque.
-  B. Entraînement conjoint `GeoRas2Vec v2.1` (`steps=4500`, AMP FP16, EMA `0.999`, dégel séparateur
-     `freeze_bn=True` à `unfreeze_step=3150`, perte `GeoRas2VecLossV2` avec `w_cldice=0.35`).
+  B. Entraînement conjoint `RiX v2.1` (`steps=4500`, AMP FP16, EMA `0.999`, dégel séparateur
+     `freeze_bn=True` à `unfreeze_step=3150`, perte `RixLossV2` avec `w_cldice=0.35`).
   C. Rechargement du meilleur `best_fp16.pt` via `pipeline.load_model()` et duel final tête-à-tête
      `v2.1 vs v0.8` sur exactement les mêmes 367 tuiles test + 2 stress tests.
-  D. Upload automatique des résultats sous `PerfectWin/georas2vec-model/v2.1-proof/`
+  D. Upload automatique des résultats sous `PerfectWin/rix-model/v2.1-proof/`
      (NE TOUCHE JAMAIS au `best_fp16.pt` racine).
 
 Usage :
-  python training/run_gpu_proof_v21.py --data-dir /workspace/georas2vec_v3_mini --out-dir /workspace/proof_out
+  python training/run_gpu_proof_v21.py --data-dir /workspace/rix_v3_mini --out-dir /workspace/proof_out
   python training/run_gpu_proof_v21.py --data-dir /home/antigravity/georas_work/georas2vec_v3_mini --out-dir /tmp/proof_smoke --smoke-test
 """
 import argparse
@@ -37,7 +37,7 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training"), str(ROOT / "dataset")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training"), str(ROOT / "dataset")]
 
 import aug_v3 as A3
 import build_v3 as B3
@@ -547,7 +547,7 @@ def main():
     ap.add_argument("--real-fault-boost", type=float, default=1.0, help="Multiplicateur de perte failles sur scans réels BRGM-50k (ex. 2.5 pour v2.2).")
     ap.add_argument("--fault-pos-weight", type=float, default=10.0, help="Poids pos_weight BCE sur les pixels de faille (ex. 12.0 pour v2.2).")
     ap.add_argument("--seed", type=int, default=2026)
-    ap.add_argument("--push-hf", default="PerfectWin/georas2vec-model")
+    ap.add_argument("--push-hf", default="PerfectWin/rix-model")
     ap.add_argument("--hf-subdir", default="v2.1-proof")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--smoke-test", action="store_true")
@@ -654,7 +654,7 @@ def main():
             offsets=M.OFFSETS,
             version="0.8",
         )
-        m08 = M2.GeoRas2VecV2(cfg08, pretrained=False).to(dev).eval()
+        m08 = M2.RixV2(cfg08, pretrained=False).to(dev).eval()
         v08_sd = m08.state_dict()
         cfg21 = {**M2.DEFAULT_CFG_V2, "encoder": "resnet18", "sep_encoder": "resnet18"}
         if df08 is None:
@@ -673,7 +673,7 @@ def main():
             from huggingface_hub import hf_hub_download
 
             ckpt_path = hf_hub_download(
-                "PerfectWin/georas2vec-model",
+                "PerfectWin/rix-model",
                 "best_fp16.pt",
                 token=os.environ.get("HF_TOKEN") or None,
             )
@@ -697,7 +697,7 @@ def main():
 
     # ------------------------------------------------------------ Phase A : Warm-start/ImageNet + séparateur multi-label
     need_pretrained = bool(args.from_imagenet and not args.init_v21_ckpt and not args.smoke_test and not have_resume_last and not have_resume_sep)
-    model = M2.GeoRas2VecV2(cfg21, pretrained=False).to(dev)
+    model = M2.RixV2(cfg21, pretrained=False).to(dev)
     if need_pretrained:
         load_imagenet_encoders_direct(model)
     if have_resume_last:
@@ -772,7 +772,7 @@ def main():
         del sep_it, sep_dl, sep_ds, opt_s, sched_s
 
     # ------------------------------------------------------------ Phase B : Entraînement conjoint v2.1
-    print(f"\n=== PHASE B : Entraînement GeoRas2Vec v2.1 ({args.steps} pas, dégel sep à {args.unfreeze_step}, eff_batch={args.batch*grad_accum}) ===", flush=True)
+    print(f"\n=== PHASE B : Entraînement RiX v2.1 ({args.steps} pas, dégel sep à {args.unfreeze_step}, eff_batch={args.batch*grad_accum}) ===", flush=True)
     for p in model.parameters():
         p.requires_grad_(True)
     model.set_separator_trainable(False)
@@ -781,7 +781,7 @@ def main():
         p.requires_grad_(False)
     EMA_DECAY = 0.999
 
-    loss_fn = M2.GeoRas2VecLossV2(fault_pos_weight=args.fault_pos_weight, w_fault=0.55, w_boundary=0.0, w_sep=0.15, w_cldice=0.35)
+    loss_fn = M2.RixLossV2(fault_pos_weight=args.fault_pos_weight, w_fault=0.55, w_boundary=0.0, w_sep=0.15, w_cldice=0.35)
     head_scale = 1.5 if (args.from_imagenet or args.init_v21_ckpt) else 3.0
     opt = make_optimizer_v21(model, lr=args.lr, head_lr_scale=head_scale, sep_lr_scale=0.1)
     max_lrs = [g["lr"] for g in opt.param_groups]

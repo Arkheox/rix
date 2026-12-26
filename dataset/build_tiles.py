@@ -1,5 +1,5 @@
 # =====================================================================================
-#  GEORAS2VEC : sources vectorielles -> tuiles (scan réaliste, instances, failles)
+#  RIX : sources vectorielles -> tuiles (scan réaliste, instances, failles)
 #  - tuiles RÉELLES  : scan GMNA + vecteurs USGS alignés
 #  - tuiles SYNTHÉTIQUES : la carte est imprimée encre par encre à partir des polygones puis scannée
 #    (map_renderer.py ; encres, trame et scanner : print_model.py ; fond topographique : topo_base.py ;
