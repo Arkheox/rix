@@ -47,9 +47,14 @@ mutation($input: PodFindAndDeployOnDemandInput!) {
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "darpa"], default="selftest")
+    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "bench200", "darpa"], default="selftest")
     ap.add_argument("--branch", default="dev")
-    ap.add_argument("--max-sec", type=int, default=3600)
+    ap.add_argument("--max-sec", type=int, default=14400)
+    ap.add_argument("--hf-subdir", default="v2.3b")
+    ap.add_argument("--steps", type=int, default=12000)
+    ap.add_argument("--eval-every", type=int, default=2000)
+    ap.add_argument("--shards-per-pool", type=int, default=12)
+    ap.add_argument("--rotate-every", type=int, default=480)
     args = ap.parse_args()
 
     rp_key = os.environ.get("RUNPOD_API_KEY")
@@ -60,12 +65,14 @@ def main():
         "selftest": "scripts/runpod_selftest.sh",
         "v22": "scripts/runpod_v22.sh",
         "v23": "scripts/runpod_v23_v4.sh",
+        "bench200": "scripts/runpod_v23_v4.sh",
         "darpa": "scripts/runpod_darpa_bench.sh",
     }
     name_map = {
         "selftest": "rix-selftest-3m",
         "v22": "rix-v22-train",
-        "v23": "rix-v23-v4-train",
+        "v23": f"rix-{args.hf_subdir}-v4-train",
+        "bench200": "rix-bench200-v4",
         "darpa": "rix-darpa-bench",
     }
     script_rel = script_map[args.mode]
@@ -84,14 +91,21 @@ def main():
         {"key": "RUNPOD_API_KEY", "value": "{{ RUNPOD_SECRET_RP_API_KEY }}"},
         {"key": "KAGGLE_KEY", "value": "{{ RUNPOD_SECRET_KAGGLE_KEY }}"},
         {"key": "KAGGLE_USER_NAME", "value": "{{ RUNPOD_SECRET_KAGGLE_USER_NAME }}"},
-        {"key": "MAX_RUNTIME_SEC", "value": str(args.max_sec)},
+        {"key": "MAX_RUNTIME_SEC", "value": str(900 if args.mode == "bench200" else args.max_sec)},
+        {"key": "HF_SUBDIR", "value": args.hf_subdir},
+        {"key": "STEPS", "value": str(200 if args.mode == "bench200" else args.steps)},
+        {"key": "EVAL_EVERY", "value": str(200 if args.mode == "bench200" else args.eval_every)},
+        {"key": "SHARDS_PER_POOL", "value": str(args.shards_per_pool)},
+        {"key": "ROTATE_EVERY", "value": str(100 if args.mode == "bench200" else args.rotate_every)},
     ]
+    if args.mode == "bench200":
+        env_list.append({"key": "EXTRA_ARGS", "value": "--max-train-shards 36 --skip-final-test"})
 
     errors = []
     for gpu_id, cloud_type, est_price in candidates:
-        disk_gb = 80 if args.mode == "build_v4" else (65 if args.mode == "v23" else (30 if args.mode == "selftest" else 45))
-        min_cpu = 8 if args.mode == "build_v4" else 4
-        min_mem = 24 if args.mode in ("build_v4", "v23") else 16
+        disk_gb = 80 if args.mode == "v23" else (45 if args.mode in ("bench200", "v22", "darpa") else 30)
+        min_cpu = 4
+        min_mem = 24 if args.mode in ("v23", "bench200") else 16
         inp = {
             "cloudType": cloud_type,
             "gpuCount": 1,
