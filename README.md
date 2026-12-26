@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/img/rix_banner.png" alt="RiX, Raster Intelligence eXtraction, by ArkheOx" width="100%">
+
 # RiX
 
 **Raster Intelligence eXtraction**, by ArkheOx. Formerly GeoRas2Vec.
