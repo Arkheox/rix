@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
+echo "Script archivé : il écraserait ou viserait des données qui ont changé. Voir scripts/archive/README.md" >&2; exit 1
 set -euo pipefail
 
 # ==============================================================================
-# Construction autonome du Dataset Global GeoRas2Vec v4 (~62 000 tuiles, 6 continents)
-# Upload progressif shard par shard vers Hugging Face (PerfectWin/georas2vec-v4)
+# Construction autonome du Dataset Global RiX v4 (~62 000 tuiles, 6 continents)
+# Upload progressif shard par shard vers Hugging Face (PerfectWin/rix-dataset-v4)
 # Auto-suppression garantie du pod RunPod dès la fin (succès ou erreur).
 # ==============================================================================
 
-REPO_DIR="/workspace/georas2vec"
+REPO_DIR="/workspace/rix"
 OUT_DIR="/workspace/v4_global"
 V3_DIR="/workspace/v3_mini"
 LOG_FILE="${OUT_DIR}/build_v4.log"
@@ -16,7 +17,7 @@ MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-7200}"
 mkdir -p "$OUT_DIR" "$V3_DIR"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-echo "=== [BOOT-V4] Construction Dataset Global GeoRas2Vec v4 (x10, 6 continents) ==="
+echo "=== [BOOT-V4] Construction Dataset Global RiX v4 (x10, 6 continents) ==="
 echo "POD_ID=${RUNPOD_POD_ID:-unknown} | CPUs=$(nproc) | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC}"
 date -u
 df -h /workspace /tmp || true
@@ -28,11 +29,11 @@ from huggingface_hub import HfApi
 tok = os.environ.get("HF_TOKEN")
 if tok and os.path.exists("/workspace/v4_global/build_v4.log"):
     api = HfApi(token=tok)
-    api.create_repo("PerfectWin/georas2vec-v4", repo_type="dataset", private=True, exist_ok=True)
+    api.create_repo("PerfectWin/rix-dataset-v4", repo_type="dataset", private=True, exist_ok=True)
     api.upload_file(
         path_or_fileobj="/workspace/v4_global/build_v4.log",
         path_in_repo="build_v4.log",
-        repo_id="PerfectWin/georas2vec-v4",
+        repo_id="PerfectWin/rix-dataset-v4",
         repo_type="dataset",
     )
 PY
@@ -106,8 +107,8 @@ files = [
 ]
 for fn in files:
     dst = v3_dir / fn
-    url = f"https://www.kaggle.com/api/v1/datasets/download/tonywinter/georas2vec-v3-mini/{fn}"
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {kkey}", "User-Agent": "georas2vec/1.0"})
+    url = f"https://www.kaggle.com/api/v1/datasets/download/tonywinter/rix-exam-v3/{fn}"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {kkey}", "User-Agent": "rix/1.0"})
     with urllib.request.urlopen(req, timeout=180) as r, open(dst, "wb") as f:
         while True:
             ch = r.read(1024 * 1024)
@@ -128,7 +129,7 @@ python3 -u dataset/build_v4_global.py \
     --hf-aug-copies 2 \
     --v3-aug-copies 2 \
     --workers "$WORKERS" \
-    --push-hf PerfectWin/georas2vec-v4
+    --push-hf PerfectWin/rix-dataset-v4
 
 kill "$HB_PID" "$WATCHDOG_PID" 2>/dev/null || true
 echo "=== [DONE-V4] Dataset v4 Global construit et uploadé sur HF — auto-suppression imminente ==="

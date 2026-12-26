@@ -35,15 +35,15 @@ Ces modifications ne nécessitent **aucun GPU ni aucun réentraînement**, corri
 
 | # | Amélioration (0 réentraînement) | Impact attendu | Fichiers concernés |
 |---|---|---|---|
-| **S1** | **Corriger le bug non-carré `H, W`** (remplacer `N = inst.shape[0]` par `H, W = inst.shape`) | Élimine le **crash production** sur bord droit et la **perte d'étiquettes** sur bord inférieur. | [`naming_model.py`](../../georas2vec/naming_model.py#L104), [`leader.py`](../../georas2vec/leader.py#L27) |
-| **S2** | **Support GPU automatique + batching des tuiles 512²** (`device="cuda" if available else "cpu"`, batch=8/16, `amp.autocast`, `easyocr gpu=True`) | **Accélération ×10 à ×30** (2048² passe de ~3 min CPU à ~8–15 s sur T4/L4). | [`pipeline.py`](../../georas2vec/pipeline.py#L23-L80), [`vectorize.py`](../../scripts/vectorize.py#L73) |
-| **S3** | **Blocs chevauchants (overlap 256 px)** dans `analyse_blocks` + déduplication OCR + fusion des étiquettes/affinités au bord | Supprime les **coutures droites** tous les 2048 px et récupère les textes/traits coupés aux bords. | [`pipeline.py`](../../georas2vec/pipeline.py#L602-L618) |
-| **S4** | **Masquer les pixels hors-polygone dans `poly_embeddings`** + érosion adaptative (remplissage miroir/médiane) | Améliore nettement `sw_sim` sur petits polygones et bandes étroites sans réentraîner `Enc`. | [`swatch_match.py`](../../georas2vec/swatch_match.py#L87-L104) |
-| **S5** | **Normalisation colorimétrique carte ↔ légende (adaptation affine Lab sur les ancres OCR sûres)** | Corrige le décalage d'impression/scan entre la planche de légende et la carte → gros gain attendu sur le nommage réaliste (actuellement 37,5 %). | [`pipeline.py`](../../georas2vec/pipeline.py#L373-L410) |
-| **S6** | **Brancher `clean_anchors()` avant propagation** + remplacer `merge_slivers` aveugle par `absorb_slivers` sur la **plaque couleur** (sans encre !) | Réduit la propagation d'erreurs OCR et évite de détruire les vraies petites unités contrastées (ΔE > 15). | [`pipeline.py`](../../georas2vec/pipeline.py#L425-L524), [`propagate.py`](../../georas2vec/propagate.py#L87-L114) |
-| **S7** | **Rétroaction OCR → Re-segmentation guidée** : si ≥ 2 ancres OCR sûres de codes différents tombent dans un même polygone, lancer un seeded watershed sur la plaque couleur | Corrige directement les fusions d'unités adjacentes sans toucher aux poids du réseau. | [`pipeline.py`](../../georas2vec/pipeline.py) |
-| **S8** | **Fixes SIG & CLI** : lecture raster 1-bande/palette/16-bit, offset `--legend-box` dans `--save-legend`, calcul géodésique `area_km2`/`length_km` multi-CRS, traduction `geology_faults` en anglais, respect de `lg.nom`, intégration native de `code_reader` dans `pipeline.run()` (fin du monkey-patch), multi-swatches par code. | Fiabilité SIG 100 % sur tous types de GeoTIFF et projections. | [`vectorize.py`](../../scripts/vectorize.py), [`pipeline.py`](../../georas2vec/pipeline.py), [`legend_reader.py`](../../georas2vec/legend_reader.py) |
-| **S9** | **Remplacer `to_codes()` regex rigide** par normalisation dynamique pilotée par le vocabulaire de la légende (grec, tirets, slashes, indices) | Débloque immédiatement les légendes BRGM/européennes/africaines. | [`naming_model.py`](../../georas2vec/naming_model.py#L28-L88) |
+| **S1** | **Corriger le bug non-carré `H, W`** (remplacer `N = inst.shape[0]` par `H, W = inst.shape`) | Élimine le **crash production** sur bord droit et la **perte d'étiquettes** sur bord inférieur. | [`naming_model.py`](../../rix/naming_model.py#L104), [`leader.py`](../../rix/leader.py#L27) |
+| **S2** | **Support GPU automatique + batching des tuiles 512²** (`device="cuda" if available else "cpu"`, batch=8/16, `amp.autocast`, `easyocr gpu=True`) | **Accélération ×10 à ×30** (2048² passe de ~3 min CPU à ~8–15 s sur T4/L4). | [`pipeline.py`](../../rix/pipeline.py#L23-L80), [`vectorize.py`](../../scripts/vectorize.py#L73) |
+| **S3** | **Blocs chevauchants (overlap 256 px)** dans `analyse_blocks` + déduplication OCR + fusion des étiquettes/affinités au bord | Supprime les **coutures droites** tous les 2048 px et récupère les textes/traits coupés aux bords. | [`pipeline.py`](../../rix/pipeline.py#L602-L618) |
+| **S4** | **Masquer les pixels hors-polygone dans `poly_embeddings`** + érosion adaptative (remplissage miroir/médiane) | Améliore nettement `sw_sim` sur petits polygones et bandes étroites sans réentraîner `Enc`. | [`swatch_match.py`](../../rix/swatch_match.py#L87-L104) |
+| **S5** | **Normalisation colorimétrique carte ↔ légende (adaptation affine Lab sur les ancres OCR sûres)** | Corrige le décalage d'impression/scan entre la planche de légende et la carte → gros gain attendu sur le nommage réaliste (actuellement 37,5 %). | [`pipeline.py`](../../rix/pipeline.py#L373-L410) |
+| **S6** | **Brancher `clean_anchors()` avant propagation** + remplacer `merge_slivers` aveugle par `absorb_slivers` sur la **plaque couleur** (sans encre !) | Réduit la propagation d'erreurs OCR et évite de détruire les vraies petites unités contrastées (ΔE > 15). | [`pipeline.py`](../../rix/pipeline.py#L425-L524), [`propagate.py`](../../rix/propagate.py#L87-L114) |
+| **S7** | **Rétroaction OCR → Re-segmentation guidée** : si ≥ 2 ancres OCR sûres de codes différents tombent dans un même polygone, lancer un seeded watershed sur la plaque couleur | Corrige directement les fusions d'unités adjacentes sans toucher aux poids du réseau. | [`pipeline.py`](../../rix/pipeline.py) |
+| **S8** | **Fixes SIG & CLI** : lecture raster 1-bande/palette/16-bit, offset `--legend-box` dans `--save-legend`, calcul géodésique `area_km2`/`length_km` multi-CRS, traduction `geology_faults` en anglais, respect de `lg.nom`, intégration native de `code_reader` dans `pipeline.run()` (fin du monkey-patch), multi-swatches par code. | Fiabilité SIG 100 % sur tous types de GeoTIFF et projections. | [`vectorize.py`](../../scripts/vectorize.py), [`pipeline.py`](../../rix/pipeline.py), [`legend_reader.py`](../../rix/legend_reader.py) |
+| **S9** | **Remplacer `to_codes()` regex rigide** par normalisation dynamique pilotée par le vocabulaire de la légende (grec, tirets, slashes, indices) | Débloque immédiatement les légendes BRGM/européennes/africaines. | [`naming_model.py`](../../rix/naming_model.py#L28-L88) |
 
 ---
 
@@ -60,7 +60,7 @@ Ces modifications ne nécessitent **aucun GPU ni aucun réentraînement**, corri
 
 ---
 
-## 4. Architecture cible améliorée (GeoRas2Vec v2.0 — Autonome)
+## 4. Architecture cible améliorée (RiX v2.0 — Autonome)
 
 ```mermaid
 flowchart TD
@@ -98,5 +98,5 @@ flowchart TD
 
 ### Ce qui change fondamentalement vers une IA « mesurable, évolutive et autonome »
 1. **Boucle d'auto-contrôle qualité (`QA` intégrée)** : le système calcule automatiquement ses propres indicateurs de fiabilité par carte (taux d'aire nommée haute confiance, nombre de conflits OCR résolus, densité d'encre résiduelle, validité topologique, anomalies de distribution ΔE) et génère une couche SIG dédiée `review_queue` listant les 5–10 % de polygones/failles à plus forte incertitude.
-2. **Apprentissage continu (Human-in-the-Loop QGIS → MLOps)** : quand un géologue corrige 15 polygones ou 10 cases de légende dans QGIS, un script `georas2vec feedback --edited map.gpkg` extrait automatiquement les deltas vérifiés, les ajoute au dataset versionné (DVC/HF) avec contrôle d'alignement, et déclenche un fine-tuning LoRA/incrémental validé sur le benchmark gelé avant promotion automatique du modèle.
+2. **Apprentissage continu (Human-in-the-Loop QGIS → MLOps)** : quand un géologue corrige 15 polygones ou 10 cases de légende dans QGIS, un script `rix feedback --edited map.gpkg` extrait automatiquement les deltas vérifiés, les ajoute au dataset versionné (DVC/HF) avec contrôle d'alignement, et déclenche un fine-tuning LoRA/incrémental validé sur le benchmark gelé avant promotion automatique du modèle.
 3. **Export universel & zéro dette de sérialisation** : tous les modèles exportés en **PyTorch Safetensors + ONNX Runtime** (disparition de `pickle` et du pin `scikit-learn==1.9.1`).

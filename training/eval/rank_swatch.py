@@ -1,6 +1,6 @@
 import os as _o, sys as _s
 _R = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..", "..") if "eval" in __file__ else _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..")
-_s.path[:0] = [_o.path.join(_R, "georas2vec"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
+_s.path[:0] = [_o.path.join(_R, "rix"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
 # Classeur de nommage + comparateur de cases appris (couleur + motif), avec la VRAIE légende imprimée.
 # Ajoute aux paires (polygone, code) : sw_sim (ressemblance), sw_rank (rang de la case parmi toutes), sw_gap (écart au meilleur).
 # Encodeur entraîné sur la feuille NORD seulement -> mesure honnête sur le SUD ; sens inverse non testable (encodeur vu le nord).

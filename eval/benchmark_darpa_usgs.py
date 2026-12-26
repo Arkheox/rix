@@ -1,4 +1,4 @@
-"""Benchmark équitable GeoRas2Vec v2.2 vs v0.8 vs DARPA / USGS (Goldman, Graham Lederer et al. 2025 & DIGMAPPER 2025).
+"""Benchmark équitable RiX v2.2 vs v0.8 vs DARPA / USGS (Goldman, Graham Lederer et al. 2025 & DIGMAPPER 2025).
 
 Implémente exactement les métriques officielles de la littérature :
   1. DARPA AI4CMA Line/Fault F1 (usgs_grading_metric.py, Goldman et al. 2025) :
@@ -8,13 +8,13 @@ Implémente exactement les métriques officielles de la littérature :
   2. DIGMAPPER LDTR Line Correctness / Completeness (Duan et al. 2025) :
      - Correctness (Précision) et Completeness (Rappel) avec tolérance 3 px et 5 px.
   3. DARPA / UIUC Polygon F1 & IoU (grade_poly_raster) :
-     - Pour GeoRas2Vec (segmentation d'instances ZERO-PROMPT, sans légende),
+     - Pour RiX (segmentation d'instances ZERO-PROMPT, sans légende),
        chaque instance prédite est associée à son unité GT majoritaire (oracle d'étiquetage
        explicitement documenté : mesure la qualité géométrique pure de découpe des frontières).
 
 Sources évaluées :
   A. Cartes officielles DARPA AI4CMA (USGS DOI: 10.5066/P9FXSPT1, test_data2.zip) si accessibles.
-  B. Jeu de test gelé GeoRas2Vec v3 (GMNA / real 30 tuiles scannées, BRGM-50k / real 80 tuiles,
+  B. Jeu de test gelé RiX v3 (GMNA / real 30 tuiles scannées, BRGM-50k / real 80 tuiles,
      TEST COMPLET 367 tuiles) évalué avec les MÊMES métriques DARPA/USGS & DIGMAPPER.
 """
 
@@ -33,7 +33,7 @@ from scipy.ndimage import binary_dilation
 from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training"), str(ROOT / "dataset")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training"), str(ROOT / "dataset")]
 
 import gc_model as M
 import pipeline as P

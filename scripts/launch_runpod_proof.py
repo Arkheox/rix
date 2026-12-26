@@ -2,7 +2,7 @@
 
 Modes :
   --mode selftest : lance un pod max 3 min qui vérifie HF/Kaggle/RunPod puis S'AUTO-DÉTRUIT.
-  --mode v22      : lance le fine-tuning GeoRas2Vec v2.2 (2 500 pas depuis v2.1) + eval 367 tuiles + auto-destruction.
+  --mode v22      : lance le fine-tuning RiX v2.2 (2 500 pas depuis v2.1) + eval 367 tuiles + auto-destruction.
 """
 import argparse
 import json
@@ -47,7 +47,7 @@ mutation($input: PodFindAndDeployOnDemandInput!) {
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "darpa", "build_v4"], default="selftest")
+    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "darpa"], default="selftest")
     ap.add_argument("--branch", default="dev")
     ap.add_argument("--max-sec", type=int, default=3600)
     args = ap.parse_args()
@@ -61,24 +61,22 @@ def main():
         "v22": "scripts/runpod_v22.sh",
         "v23": "scripts/runpod_v23_v4.sh",
         "darpa": "scripts/runpod_darpa_bench.sh",
-        "build_v4": "scripts/runpod_build_v4.sh",
     }
     name_map = {
-        "selftest": "georas2vec-selftest-3m",
-        "v22": "georas2vec-v22-train",
-        "v23": "georas2vec-v23-v4-train",
-        "darpa": "georas2vec-darpa-bench",
-        "build_v4": "georas2vec-build-v4",
+        "selftest": "rix-selftest-3m",
+        "v22": "rix-v22-train",
+        "v23": "rix-v23-v4-train",
+        "darpa": "rix-darpa-bench",
     }
     script_rel = script_map[args.mode]
     pod_name = name_map[args.mode]
-    candidates = GPU_CANDIDATES_CHEAP if args.mode in ("selftest", "build_v4") else GPU_CANDIDATES_FAST
+    candidates = GPU_CANDIDATES_CHEAP if args.mode == "selftest" else GPU_CANDIDATES_FAST
 
     docker_args = (
         f'bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates '
-        f'&& mkdir -p /workspace && rm -rf /workspace/georas2vec '
-        f'&& git clone --depth 1 -b {args.branch} https://github.com/PerfectWin7777/georas2vec.git /workspace/georas2vec '
-        f'&& bash /workspace/georas2vec/{script_rel}"'
+        f'&& mkdir -p /workspace && rm -rf /workspace/rix '
+        f'&& git clone --depth 1 -b {args.branch} https://github.com/PerfectWin7777/rix.git /workspace/rix '
+        f'&& bash /workspace/rix/{script_rel}"'
     )
 
     env_list = [

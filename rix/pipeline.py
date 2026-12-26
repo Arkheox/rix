@@ -1,5 +1,5 @@
 # =====================================================================================
-#  GEORAS2VEC – PIPELINE COMPLET : raster de carte géologique -> GeoPackage QGIS / ArcGIS
+#  RIX – PIPELINE COMPLET : raster de carte géologique -> GeoPackage QGIS / ArcGIS
 #   1. modèle (affinités + failles) par fenêtres glissantes   2. mutex watershed -> polygones
 #   3. vectorisation (unités + failles)                      4. OCR des textes de la carte
 #   5. nommage : code écrit (module appris) > case de légende (si sûr) > "Unité non identifiée" + 3 suggestions
@@ -22,7 +22,7 @@ import gc_model as M
 # ------------------------------------------------------------------ 1. modèle
 def load_model(path, device=None):
     if device is None:
-        env = os.environ.get("GEORAS2VEC_DEVICE", "cpu").lower()
+        env = os.environ.get("RIX_DEVICE", "cpu").lower()
         device = ("cuda" if torch.cuda.is_available() else "cpu") if env == "auto" else env
     ck = torch.load(path, map_location="cpu", weights_only=True)
     cfg = ck["cfg"]
@@ -39,9 +39,9 @@ def load_model(path, device=None):
         or cfg.get("seg_coord_att")
     ):
         import model_v2 as M2
-        model = M2.GeoRas2VecV2(cfg, pretrained=False)
+        model = M2.RixV2(cfg, pretrained=False)
     else:
-        model = M.GeoRas2VecNet(cfg, pretrained=False)
+        model = M.RixNet(cfg, pretrained=False)
     model.load_state_dict({k: v.float() for k, v in ck["state_dict"].items()})
     return model.to(device).eval()
 
@@ -101,7 +101,7 @@ def infer(model, rgb, tile=512, stride=384, tta=False, batch_size=None):
     pos = lambda n: sorted(set(list(range(0, n - tile + 1, stride)) + [n - tile]))
     coords = [(y, x) for y in pos(Hp) for x in pos(Wp)]
     if batch_size is None:
-        env_bs = os.environ.get("GEORAS2VEC_INFER_BATCH")
+        env_bs = os.environ.get("RIX_INFER_BATCH")
         if env_bs:
             batch_size = max(1, int(env_bs))
         else:
@@ -155,8 +155,8 @@ def vectorize_units(lab, transform, crs, smooth_px=None):
 # réglages validés (banc de validation, confirmés sur le test) : seuil failles 0.2 (F1 réel 0.63 -> 0.76), région minimale 20 px
 FAULT_THR, MWS_MIN, MWS_BETA = 0.2, 20, 1.0
 
-INFER_SCALE = float(os.environ.get("GEORAS2VEC_SCALE", 1.5))    # échelle d'agrandissement (petits polygones) ; 1.5 depuis v0.8
-INFER_FUSE = os.environ.get("GEORAS2VEC_FUSE", "1") == "1"         # fusion échelle 1 + échelle agrandie (voir JOURNAL v0.4)
+INFER_SCALE = float(os.environ.get("RIX_SCALE", 1.5))    # échelle d'agrandissement (petits polygones) ; 1.5 depuis v0.8
+INFER_FUSE = os.environ.get("RIX_FUSE", "1") == "1"         # fusion échelle 1 + échelle agrandie (voir JOURNAL v0.4)
 
 
 def segment(model, rgb, tta=False, scale=None, fuse=None):
@@ -250,7 +250,7 @@ def vectorize_faults(pf, transform, crs, thr=None, min_px=8):
 
 
 # ------------------------------------------------------------------ 4. OCR
-OCR_ALLOW = os.environ.get("GEORAS2VEC_OCR_ALLOW", "1") == "1"   # lecture limitée aux caractères des codes de la légende
+OCR_ALLOW = os.environ.get("RIX_OCR_ALLOW", "1") == "1"   # lecture limitée aux caractères des codes de la légende
 
 
 def code_alphabet(codes):
@@ -450,8 +450,8 @@ def add_swatch_feats(X, rgb, lab, ids, legend):
     return X
 
 
-CALIB_LEGEND = os.environ.get("GEORAS2VEC_CALIB_LEGEND", "1") == "1"
-RESPLIT_CONFLICTS = os.environ.get("GEORAS2VEC_RESPLIT", "1") == "1"
+CALIB_LEGEND = os.environ.get("RIX_CALIB_LEGEND", "1") == "1"
+RESPLIT_CONFLICTS = os.environ.get("RIX_RESPLIT", "1") == "1"
 
 
 def calibrate_legend_feats(ids, feats, areas, codes, Fm, ch, min_anchors=5, min_score=0.85, min_area=200, max_shift=15.0):
@@ -796,7 +796,7 @@ QML_UNITS = open(os.path.join(HERE, "qml_units.xml")).read() if os.path.exists(o
 QML_FAULTS = open(os.path.join(HERE, "qml_faults.xml")).read() if os.path.exists(os.path.join(HERE, "qml_faults.xml")) else None
 
 
-LANG = os.environ.get("GEORAS2VEC_LANG", "en")
+LANG = os.environ.get("RIX_LANG", "en")
 OUT_NAMES = {
     "fr": dict(layers=("geologie", "geologie_failles", "geologie_legende"), cols={}, src={}, legend_cols={},
                fault_cols={}, fault_type={},
@@ -840,7 +840,7 @@ def export_gpkg(path, P, F, legend, lang=None):
     for tbl, qml in ((L_UNITS, qml_u), (L_FAULTS, QML_FAULTS)):
         if qml:
             con.execute("INSERT INTO layer_styles (f_table_catalog,f_table_schema,f_table_name,f_geometry_column,styleName,styleQML,styleSLD,useAsDefault,description,owner,update_time) "
-                        "VALUES ('','',?,'geom',?,?,'',1,'style GeoRas2Vec','',strftime('%Y-%m-%dT%H:%M:%fZ','now'))", (tbl, tbl, qml))
+                        "VALUES ('','',?,'geom',?,?,'',1,'style RiX','',strftime('%Y-%m-%dT%H:%M:%fZ','now'))", (tbl, tbl, qml))
     con.execute("INSERT INTO gpkg_contents (table_name, data_type, identifier) SELECT 'layer_styles','attributes','layer_styles' "
                 "WHERE NOT EXISTS (SELECT 1 FROM gpkg_contents WHERE table_name='layer_styles')")
     con.execute("INSERT INTO gpkg_contents (table_name, data_type, identifier) SELECT ?,'attributes',? "
@@ -848,8 +848,8 @@ def export_gpkg(path, P, F, legend, lang=None):
     con.commit(); con.close()
 
 
-BLOCK = int(os.environ.get("GEORAS2VEC_BLOCK", 2048))   # grandes cartes : découpage, lecture et nommage par blocs (mémoire)
-BLOCK_OV = int(os.environ.get("GEORAS2VEC_BLOCK_OVERLAP", 256))
+BLOCK = int(os.environ.get("RIX_BLOCK", 2048))   # grandes cartes : découpage, lecture et nommage par blocs (mémoire)
+BLOCK_OV = int(os.environ.get("RIX_BLOCK_OVERLAP", 256))
 
 
 def _block_starts(total, size, overlap):
@@ -974,7 +974,7 @@ def analyse_blocks(rgb, model, legend, reader, naming_pkl, ranker_pkl, water_pkl
     return lab, pf, N_all
 
 
-DEBUG_ATTRS = os.environ.get("GEORAS2VEC_DEBUG_ATTRS", "0") == "1"
+DEBUG_ATTRS = os.environ.get("RIX_DEBUG_ATTRS", "0") == "1"
 
 
 def finish(rgb, lab, pf, N, transform, crs, legend, out_gpkg, lang=None, debug_attrs=None):
@@ -982,7 +982,7 @@ def finish(rgb, lab, pf, N, transform, crs, legend, out_gpkg, lang=None, debug_a
 
     Par défaut (`debug_attrs=False`), n'exporte que les champs géologiques essentiels
     (`id`, `code`, `nom`/`name`, `age`, `lithologie`/`lithology`, `couleur_hex`/`legend_colour`, `geometry`).
-    Passer `debug_attrs=True` (ou `GEORAS2VEC_DEBUG_ATTRS=1`) pour inclure les champs de diagnostic
+    Passer `debug_attrs=True` (ou `RIX_DEBUG_ATTRS=1`) pour inclure les champs de diagnostic
     (`source_nom`, `confiance`, `texte_lu`, `suggestions`, `couleur_carte`, `surface_km2`).
     """
     use_debug = DEBUG_ATTRS if debug_attrs is None else bool(debug_attrs)

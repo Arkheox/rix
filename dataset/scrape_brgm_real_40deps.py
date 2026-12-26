@@ -22,7 +22,7 @@ import pandas as pd
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import build_v3 as B3
 import build_v3_mini as BM

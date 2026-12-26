@@ -1,6 +1,6 @@
 import os as _o, sys as _s
 _R = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..", "..") if "eval" in __file__ else _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..")
-_s.path[:0] = [_o.path.join(_R, "georas2vec"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
+_s.path[:0] = [_o.path.join(_R, "rix"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
 # Bout en bout RÉALISTE (v0.7) sur des zones de la feuille SUD : polygones prédits, vraie légende imprimée lue
 # automatiquement (cases + codes), lecteur de codes sur la carte, propagation. Classeurs entraînés sur le NORD seulement,
 # comparateur de cases entraîné sur le NORD seulement.
@@ -11,14 +11,14 @@ from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 sys.path.insert(0, "."); import pipeline as PL, code_reader as CR, legend_reader as LR, swatch_match as SM
 from naming_v08_test import canon, evaluate
-W_ = os.environ.get("GEORAS2VEC_RAW", "data/world_dataset/")
+W_ = os.environ.get("RIX_RAW", "data/world_dataset/")
 CRD = CR.Reader("code_reader.pt")
 if os.path.exists("legend_real.pkl"):
     LEG = pd.read_pickle("legend_real.pkl")
 else:
     LEG = LR.read_legend_v2(np.asarray(Image.open("../dl_ds424/legend200-1.png").convert("RGB")), CRD); LEG.to_pickle("legend_real.pkl")
 print("légende lue automatiquement :", len(LEG), "codes", flush=True)
-model = PL.load_model(os.environ.get("GEORAS2VEC_WEIGHTS", "best_fp16.pt")); reader = easyocr.Reader(["en"], gpu=False, verbose=False)
+model = PL.load_model(os.environ.get("RIX_WEIGHTS", "best_fp16.pt")); reader = easyocr.Reader(["en"], gpu=False, verbose=False)
 orig = PL.read_text
 PL.read_text = lambda rgb, rd, **kw: PL.reread_codes(rgb, orig(rgb, rd, **kw))
 PL.CODE_READER = CRD; PL.SWATCH_ENC = SM.load_encoder("swatch_enc.pt")

@@ -2,11 +2,11 @@
 set -euo pipefail
 
 # ==============================================================================
-# GeoRas2Vec / Rix v2.3 (UnitEmbedHead + Dataset v4 Global 43 040 tuiles)
+# RiX v2.3 (UnitEmbedHead + Dataset v4 Global 43 040 tuiles)
 # Entraînement & Évaluation GPU autonome sur RunPod avec auto-terminaison garantie.
 # ==============================================================================
 
-REPO_DIR="/workspace/georas2vec"
+REPO_DIR="/workspace/rix"
 OUT_DIR="/workspace/v23_out"
 DATA_V4="/workspace/v4_data"
 DATA_V3="/workspace/v3_mini"
@@ -16,7 +16,7 @@ MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-5400}"
 mkdir -p "$OUT_DIR" "$DATA_V4" "$DATA_V3"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-echo "=== [BOOT-V23] GeoRas2Vec / Rix v2.3 on Dataset v4 Global ==="
+echo "=== [BOOT-V23] RiX v2.3 on Dataset v4 Global ==="
 echo "POD_ID=${RUNPOD_POD_ID:-unknown} | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC}"
 date -u
 nvidia-smi || true
@@ -33,7 +33,7 @@ if tok and os.path.exists("/workspace/v23_out/run.log"):
     HfApi(token=tok).upload_file(
         path_or_fileobj="/workspace/v23_out/run.log",
         path_in_repo="v2.3/run.log",
-        repo_id="PerfectWin/georas2vec-model",
+        repo_id="PerfectWin/rix-model",
         repo_type="model",
     )
 PY
@@ -85,13 +85,13 @@ if [[ "${KAGGLE_KEY:-}" == KGAT_* ]]; then
   unset KAGGLE_KEY
 fi
 if [ -n "${KAGGLE_API_TOKEN:-}" ] || [ -n "${KAGGLE_KEY:-}" ]; then
-  kaggle datasets download -d tonywinter/georas2vec-v3-mini -p "$DATA_V3" --unzip || echo "[WARN] Kaggle download skipped, using v4 test shards"
+  kaggle datasets download -d tonywinter/rix-exam-v3 -p "$DATA_V3" --unzip || echo "[WARN] Kaggle download skipped, using v4 test shards"
   ls -lh "$DATA_V3" || true
 fi
 
-echo "=== [3/4] Entraînement & Évaluation GeoRas2Vec v2.3 (6000 pas, warm-start v2.2 -> Dataset v4) ==="
+echo "=== [3/4] Entraînement & Évaluation RiX v2.3 (6000 pas, warm-start v2.2 -> Dataset v4) ==="
 python3 -u training/train_v23_v4.py \
-  --hf-dataset PerfectWin/georas2vec-v4 \
+  --hf-dataset PerfectWin/rix-dataset-v4 \
   --data-dir "$DATA_V4" \
   --v3-test-dir "$DATA_V3" \
   --out-dir "$OUT_DIR" \
@@ -108,9 +108,9 @@ python3 -u training/train_v23_v4.py \
   --shards-per-pool 6 \
   --rotate-every 600 \
   --val-max 120 \
-  --push-hf PerfectWin/georas2vec-model \
+  --push-hf PerfectWin/rix-model \
   --hf-subdir v2.3
 
 kill "$WATCHDOG_PID" 2>/dev/null || true
-echo "=== [4/4] DONE GeoRas2Vec v2.3 terminé avec succès ==="
+echo "=== [4/4] DONE RiX v2.3 terminé avec succès ==="
 date -u

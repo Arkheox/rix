@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, d) for d in ("dataset", "training", "georas2vec")]
+sys.path[:0] = [os.path.join(ROOT, d) for d in ("dataset", "training", "rix")]
 
 try:
     import cv2

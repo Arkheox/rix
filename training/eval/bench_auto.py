@@ -1,6 +1,6 @@
 import os as _o, sys as _s
 _R = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..", "..") if "eval" in __file__ else _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..")
-_s.path[:0] = [_o.path.join(_R, "georas2vec"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
+_s.path[:0] = [_o.path.join(_R, "rix"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
 # Données du classeur de nommage avec la VRAIE légende imprimée (lue automatiquement puis vérifiée) et le lecteur de codes.
 import os, sys, glob, pickle, re, difflib, numpy as np, pandas as pd
 from scipy import ndimage as ndi

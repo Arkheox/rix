@@ -5,7 +5,7 @@ Trois fournisseurs, du plus fidèle au plus autonome ; tous renvoient la même s
   2. `terrain`  monde  : vrai relief (tuiles « terrarium », AWS Open Data) dont on déduit courbes et rivières ; routes et villages
                 placés sur ce relief ;
   3. `fractal`  hors ligne : relief fractal incisé par son propre réseau de drainage, puis mêmes déductions que 2.
-Les réponses réseau sont mises en cache (variable GEORAS_TOPO_CACHE, défaut ~/.cache/georas2vec/topo).
+Les réponses réseau sont mises en cache (variable RIX_TOPO_CACHE, défaut ~/.cache/rix/topo).
 """
 import hashlib
 import heapq
@@ -31,7 +31,7 @@ from skimage.measure import find_contours
 
 import lettering as LT
 
-CACHE = Path(os.environ.get("GEORAS_TOPO_CACHE", Path.home() / ".cache" / "georas2vec" / "topo"))
+CACHE = Path(os.environ.get("RIX_TOPO_CACHE", Path.home() / ".cache" / "rix" / "topo"))
 UA = {"User-Agent": "Mozilla/5.0 (map renderer)"}
 
 

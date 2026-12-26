@@ -1,4 +1,4 @@
-"""Entraînement GeoRas2Vec / Rix v2.3 sur Dataset v4 Global (`PerfectWin/georas2vec-v4`).
+"""Entraînement RiX v2.3 sur Dataset v4 Global (`PerfectWin/rix-dataset-v4`).
 
 Points clés :
 1. Warm-start propre depuis `v2.2-proof/best_fp16.pt` avec greffe `UnitEmbedHead` (`v2.3`, `detach_trunk=True`).
@@ -12,7 +12,7 @@ Points clés :
    - Banc de test gelé `v3_mini` (BRGM Calvados 014 réel + GMNA réel + 6 États USGS) + 6 continents v4,
    - Benchmark quantitatif `UnitEmbedHead` vs couleur Lab brute sur paires de polygones dégradés,
    - Planche visuelle `v23_visual_check.png` (vrai scan / GT / prédiction polygones / prédiction failles).
-5. Upload propre vers `PerfectWin/georas2vec-model` sous `v2.3/` (ne touche jamais `best_fp16.pt` racine ni `v2.2-proof/`).
+5. Upload propre vers `PerfectWin/rix-model` sous `v2.3/` (ne touche jamais `best_fp16.pt` racine ni `v2.2-proof/`).
 """
 
 import argparse
@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw
 from torch.utils.data import DataLoader, Dataset
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "georas2vec"), str(ROOT / "training"), str(ROOT / "dataset")]
+sys.path[:0] = [str(ROOT / "rix"), str(ROOT / "training"), str(ROOT / "dataset")]
 
 import gc_model as M
 import model_v2 as M2
@@ -317,11 +317,11 @@ def save_v23_visual_check(model, test_rows, out_path: Path, device, fthr=0.15):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hf-dataset", default="PerfectWin/georas2vec-v4")
+    ap.add_argument("--hf-dataset", default="PerfectWin/rix-dataset-v4")
     ap.add_argument("--data-dir", default="/tmp/v4_data")
     ap.add_argument("--v3-test-dir", default="")
     ap.add_argument("--out-dir", default="/tmp/v23_out")
-    ap.add_argument("--init-ckpt-repo", default="PerfectWin/georas2vec-model")
+    ap.add_argument("--init-ckpt-repo", default="PerfectWin/rix-model")
     ap.add_argument("--init-ckpt-file", default="v2.2-proof/best_fp16.pt")
     ap.add_argument("--steps", type=int, default=6000)
     ap.add_argument("--eval-every", type=int, default=1500)
@@ -338,7 +338,7 @@ def main():
     ap.add_argument("--shards-per-pool", type=int, default=6)
     ap.add_argument("--rotate-every", type=int, default=600)
     ap.add_argument("--val-max", type=int, default=120)
-    ap.add_argument("--push-hf", default="PerfectWin/georas2vec-model")
+    ap.add_argument("--push-hf", default="PerfectWin/rix-model")
     ap.add_argument("--hf-subdir", default="v2.3")
     ap.add_argument("--smoke-test", action="store_true")
     args = ap.parse_args()
@@ -348,13 +348,13 @@ def main():
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"=== GeoRas2Vec / Rix v2.3 Training on {args.hf_dataset} | device={dev} ===", flush=True)
+    print(f"=== RiX v2.3 Training on {args.hf_dataset} | device={dev} ===", flush=True)
 
     if args.smoke_test:
         print("[SMOKE TEST] Verifying v2.3 model + UnitEmbedHead + loss + visual QC on synthetic data...", flush=True)
         cfg = {**M2.DEFAULT_CFG_V2, "version": "2.3", "unit_embed": True, "unit_embed_dim": 16}
-        model = M2.GeoRas2VecV2(cfg, pretrained=False).to(dev)
-        loss_fn = M2.GeoRas2VecLossV2(w_fault=args.w_fault, w_cldice=0.15, w_unit_emb=args.w_unit_emb)
+        model = M2.RixV2(cfg, pretrained=False).to(dev)
+        loss_fn = M2.RixLossV2(w_fault=args.w_fault, w_cldice=0.15, w_unit_emb=args.w_unit_emb)
         opt = torch.optim.AdamW(model.parameters(), lr=args.lr)
         x = torch.randint(0, 255, (1, 3, 128, 128), dtype=torch.uint8, device=dev)
         inst = torch.ones((1, 128, 128), dtype=torch.long, device=dev)
@@ -381,7 +381,7 @@ def main():
     M.CFG.update(cfg)
     M.OFFSETS[:] = cfg["offsets"]
 
-    model = M2.GeoRas2VecV2(cfg, pretrained=False).to(dev)
+    model = M2.RixV2(cfg, pretrained=False).to(dev)
     res = model.load_state_dict({k: v.float() for k, v in ck["state_dict"].items()}, strict=False)
     print(f"[WARM-START] Loaded {args.init_ckpt_file} -> {cfg['version']} (unit_embed={use_ue}, missing={len(res.missing_keys)}, unexpected={len(res.unexpected_keys)})", flush=True)
     model.set_separator_trainable(False)
@@ -441,11 +441,11 @@ def main():
                             real_gmna_anchor[j] = r
     print(f"[REAL ANCHORS] BRGM_real={len(real_brgm_anchor)}/{seen_brgm} | GMNA_real={len(real_gmna_anchor)}/{seen_gmna} (strict 25%+25% réel / 50% v4)", flush=True)
 
-    ema = M2.GeoRas2VecV2(cfg, pretrained=False).to(dev)
+    ema = M2.RixV2(cfg, pretrained=False).to(dev)
     ema.load_state_dict(model.state_dict())
     ema.eval()
 
-    loss_fn = M2.GeoRas2VecLossV2(
+    loss_fn = M2.RixLossV2(
         fault_pos_weight=args.fault_pos_weight,
         w_fault=args.w_fault,
         w_boundary=0.0,

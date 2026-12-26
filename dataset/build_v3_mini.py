@@ -1,4 +1,4 @@
-"""Constructeur complet du Mini-Dataset GeoRas2Vec v3 (~3 600 tuiles, ~1,6 Go Parquet Zstd).
+"""Constructeur complet du Mini-Dataset RiX v3 (~3 600 tuiles, ~1,6 Go Parquet Zstd).
 
 Combine 4 piliers complémentaires sans aucune fuite spatiale :
 1. `BRGM-50k` réel (1:50 000, ~4,2 m/px) : scans WMS `SCAN_D_GEOL50` + vecteurs BD Charm-50 recalés
@@ -38,7 +38,7 @@ from rasterio.transform import from_bounds
 from scipy import ndimage as ndi
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import aug_v3 as A3
 import build_tiles as G

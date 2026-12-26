@@ -1,10 +1,10 @@
-"""Kernel Kaggle autonome pour entraîner GeoRas2Vec / Rix v2.3b (référence) sur Dataset v4 main (54 270 tuiles, 31,6 % réels).
+"""Kernel Kaggle autonome pour entraîner RiX v2.3b (référence) sur Dataset v4 main (54 572 tuiles, 32 % réels).
 
 - Warm-start depuis `v2.2-proof/best_fp16.pt`, `--no-unit-embed` (45,27 M params, appariement `raw_ink_masked_median` à 0 param).
 - Échantillonnage stratifié strict : 50 % vrais scans propres (25 % BRGM 50 dépts + 25 % GMNA) / 50 % Dataset v4 global.
 - Validation stratifiée incluant obligatoirement BRGM Manche 050 + GMNA + 6 continents.
 - Évaluation finale sur le banc de test gelé `v3_mini` (367 tuiles dont 110 vrais scans BRGM 014 + GMNA) + 120 stress.
-- Upload des résultats sous `PerfectWin/georas2vec-model/v2.3b/` (ne touche JAMAIS `best_fp16.pt` v0.8 ni `v2.2-proof/`).
+- Upload des résultats sous `PerfectWin/rix-model/v2.3b/` (ne touche JAMAIS `best_fp16.pt` v0.8 ni `v2.2-proof/`).
 """
 
 import os
@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 WORK_DIR = Path("/kaggle/working")
-REPO_DIR = Path("/tmp/georas2vec")
+REPO_DIR = Path("/tmp/rix")
 DATA_DIR = Path("/tmp/v4_data")
 LOG_PATH = WORK_DIR / "run.log"
 
@@ -81,8 +81,8 @@ def main():
             log_fh.write(msg + "\n")
             log_fh.flush()
 
-        log("=== [BOOT] GeoRas2Vec / Rix v2.3b Reference Training on Dataset v4 main (Kaggle T4) ===")
-        log(f"HF_TOKEN={'SET' if tok else 'MISSING (required for private PerfectWin/georas2vec-v4)'}")
+        log("=== [BOOT] RiX v2.3b Reference Training on Dataset v4 main (Kaggle T4) ===")
+        log(f"HF_TOKEN={'SET' if tok else 'MISSING (required for private PerfectWin/rix-dataset-v4)'}")
         run_cmd(["date", "-u"], env=env, log_fh=log_fh, check=False)
         run_cmd(["nvidia-smi"], env=env, log_fh=log_fh, check=False)
         run_cmd(["df", "-h", "/tmp", "/kaggle/working"], env=env, log_fh=log_fh, check=False)
@@ -103,15 +103,15 @@ def main():
         if REPO_DIR.exists():
             run_cmd(["rm", "-rf", str(REPO_DIR)], env=env, log_fh=log_fh)
         run_cmd(
-            ["git", "clone", "--depth", "1", "-b", "dev", "https://github.com/PerfectWin7777/georas2vec.git", str(REPO_DIR)],
+            ["git", "clone", "--depth", "1", "-b", "dev", "https://github.com/PerfectWin7777/rix.git", str(REPO_DIR)],
             env=env, log_fh=log_fh,
         )
 
-        v3_test_dir = Path("/kaggle/input/georas2vec-v3-mini")
+        v3_test_dir = Path("/kaggle/input/rix-exam-v3")
         if not v3_test_dir.exists() or not list(v3_test_dir.glob("test-*.parquet")):
             raise RuntimeError(
-                "ERREUR FATALE : /kaggle/input/georas2vec-v3-mini (test gelé 367 tuiles) est absent ! "
-                "Attacher le dataset Kaggle `tonywinter/georas2vec-v3-mini` au kernel pour garder des scores "
+                "ERREUR FATALE : /kaggle/input/rix-exam-v3 (test gelé 367 tuiles) est absent ! "
+                "Attacher le dataset Kaggle `tonywinter/rix-exam-v3` au kernel pour garder des scores "
                 "strictement comparables à v2.2 (ne jamais basculer silencieusement sur les 1 852 tuiles de v4)."
             )
 
@@ -119,10 +119,10 @@ def main():
         log(f"\n=== [3/3] Entraînement {hf_subdir} (6 000 pas, 50% réel / 50% v4, --no-unit-embed, test gelé 367 tuiles) ===")
         cmd = [
             sys.executable, "-u", "training/train_v23_v4.py",
-            "--hf-dataset", "PerfectWin/georas2vec-v4",
+            "--hf-dataset", "PerfectWin/rix-dataset-v4",
             "--data-dir", str(DATA_DIR),
             "--out-dir", str(WORK_DIR),
-            "--init-ckpt-repo", "PerfectWin/georas2vec-model",
+            "--init-ckpt-repo", "PerfectWin/rix-model",
             "--init-ckpt-file", "v2.2-proof/best_fp16.pt",
             "--steps", "6000",
             "--eval-every", "1500",
@@ -137,7 +137,7 @@ def main():
             "--rotate-every", "600",
             "--val-max", "120",
             "--v3-test-dir", str(v3_test_dir),
-            "--push-hf", "PerfectWin/georas2vec-model",
+            "--push-hf", "PerfectWin/rix-model",
             "--hf-subdir", hf_subdir,
         ]
 

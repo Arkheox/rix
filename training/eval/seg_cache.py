@@ -2,7 +2,7 @@
 #   python seg_cache.py <modele.pt> <dossier_parquet> <sortie>
 import sys, os, io, glob, numpy as np, pyarrow.parquet as pq, torch
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-sys.path[:0] = [os.path.join(_ROOT, "georas2vec"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
+sys.path[:0] = [os.path.join(_ROOT, "rix"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pipeline as PL
