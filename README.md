@@ -206,7 +206,7 @@ A 2048 × 2048 px map takes about 3 minutes on a laptop CPU.
 
 ## Training data
 
-![World map of the 54,572 tiles of the dataset, real and synthetic, with tiles per source and per split](docs/img/dataset_v4_world.png)
+![World map of the 54,572 tiles of the dataset, real and synthetic, with tiles per source, tiles per split and polygon sizes](docs/img/dataset_world.png)
 
 [PerfectWin/rix-dataset-v4](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4) contains 54 572 tiles of
 512 × 512 px. Each tile has pixel-exact unit instances and faults. Two kinds of tiles are mixed:
