@@ -92,7 +92,11 @@ if [[ "${KAGGLE_KEY:-}" == KGAT_* ]]; then
   unset KAGGLE_KEY
 fi
 if [ -n "${KAGGLE_API_TOKEN:-}" ] || [ -n "${KAGGLE_KEY:-}" ]; then
-  kaggle datasets download -d tonywinter/rix-exam-v3 -p "$DATA_V3" --unzip
+  kaggle datasets download -d tonywinter/rix-exam-v3 -f test-00000.parquet -p "$DATA_V3" --force
+  if [ -f "$DATA_V3/test-00000.parquet.zip" ]; then
+    unzip -o "$DATA_V3/test-00000.parquet.zip" -d "$DATA_V3"
+    rm -f "$DATA_V3/test-00000.parquet.zip"
+  fi
   ls -lh "$DATA_V3"
 fi
 if [ ! -f "$DATA_V3/test-00000.parquet" ]; then
