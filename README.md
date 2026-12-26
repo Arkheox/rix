@@ -2,7 +2,7 @@
 
 # RiX
 
-**Raster Intelligence eXtraction**, by Arkheox. Formerly GeoRas2Vec.
+**Raster Intelligence eXtraction**, by ArkheOx. Formerly GeoRas2Vec.
 
 ### Scanned geological map → GIS vector map. Units, faults and names, in one command.
 
@@ -206,7 +206,7 @@ A 2048 × 2048 px map takes about 3 minutes on a laptop CPU.
 
 ## Training data
 
-![Dataset overview](docs/img/dataset_overview.png)
+![World map of the 54,572 tiles of the dataset, real and synthetic, with tiles per source and per split](docs/img/dataset_v4_world.png)
 
 [PerfectWin/rix-dataset-v4](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4) contains 54 572 tiles of
 512 × 512 px. Each tile has pixel-exact unit instances and faults. Two kinds of tiles are mixed:
@@ -217,7 +217,7 @@ A 2048 × 2048 px map takes about 3 minutes on a laptop CPU.
   described below.
 
 It is split by geographic area into train (50 950), validation (1 770) and test (1 852). The released v0.8 model was
-trained before it, mainly on a first dataset of 6 600 tiles, shown in the figures of this section.
+trained before it, mainly on a first dataset of 6 600 tiles; the thumbnails below come from that first dataset.
 
 The code that builds the tiles is in [`dataset/`](dataset/).
 
