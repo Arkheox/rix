@@ -47,7 +47,7 @@ mutation($input: PodFindAndDeployOnDemandInput!) {
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "bench200", "darpa"], default="selftest")
+    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "bench200", "darpa", "diag"], default="selftest")
     ap.add_argument("--branch", default="dev")
     ap.add_argument("--max-sec", type=int, default=14400)
     ap.add_argument("--hf-subdir", default="v2.3b")
@@ -67,6 +67,7 @@ def main():
         "v23": "scripts/runpod_v23_v4.sh",
         "bench200": "scripts/runpod_v23_v4.sh",
         "darpa": "scripts/runpod_darpa_bench.sh",
+        "diag": "scripts/runpod_diag_v23c.sh",
     }
     name_map = {
         "selftest": "rix-selftest-3m",
@@ -74,10 +75,11 @@ def main():
         "v23": f"rix-{args.hf_subdir}-v4-train",
         "bench200": "rix-bench200-v4",
         "darpa": "rix-darpa-bench",
+        "diag": "rix-diag-v23c",
     }
     script_rel = script_map[args.mode]
     pod_name = name_map[args.mode]
-    candidates = GPU_CANDIDATES_CHEAP if args.mode == "selftest" else GPU_CANDIDATES_FAST
+    candidates = GPU_CANDIDATES_CHEAP if args.mode in ("selftest", "diag") else GPU_CANDIDATES_FAST
 
     docker_args = (
         f'bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates '
@@ -91,7 +93,7 @@ def main():
         {"key": "RUNPOD_API_KEY", "value": "{{ RUNPOD_SECRET_RP_API_KEY }}"},
         {"key": "KAGGLE_KEY", "value": "{{ RUNPOD_SECRET_KAGGLE_KEY }}"},
         {"key": "KAGGLE_USER_NAME", "value": "{{ RUNPOD_SECRET_KAGGLE_USER_NAME }}"},
-        {"key": "MAX_RUNTIME_SEC", "value": str(900 if args.mode == "bench200" else args.max_sec)},
+        {"key": "MAX_RUNTIME_SEC", "value": str(900 if args.mode == "bench200" else (1800 if args.mode == "diag" else args.max_sec))},
         {"key": "HF_SUBDIR", "value": args.hf_subdir},
         {"key": "STEPS", "value": str(200 if args.mode == "bench200" else args.steps)},
         {"key": "EVAL_EVERY", "value": str(200 if args.mode == "bench200" else args.eval_every)},
@@ -103,7 +105,7 @@ def main():
 
     errors = []
     for gpu_id, cloud_type, est_price in candidates:
-        disk_gb = 80 if args.mode == "v23" else (45 if args.mode in ("bench200", "v22", "darpa") else 30)
+        disk_gb = 80 if args.mode == "v23" else (45 if args.mode in ("bench200", "v22", "darpa", "diag") else 30)
         min_cpu = 4
         min_mem = 24 if args.mode in ("v23", "bench200") else 16
         inp = {
