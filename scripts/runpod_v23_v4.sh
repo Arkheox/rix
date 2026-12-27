@@ -12,9 +12,12 @@ DATA_V4="/workspace/v4_data"
 DATA_V3="/workspace/rix_exam_v3"
 LOG_FILE="${OUT_DIR}/run.log"
 HF_SUBDIR="${HF_SUBDIR:-v2.3d}"
+INIT_CKPT_FILE="${INIT_CKPT_FILE:-v2.2-proof/best_fp16.pt}"
 MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-10800}"
 STEPS="${STEPS:-8000}"
 EVAL_EVERY="${EVAL_EVERY:-1000}"
+BATCH="${BATCH:-4}"
+GRAD_ACCUM="${GRAD_ACCUM:-2}"
 SHARDS_PER_POOL="${SHARDS_PER_POOL:-12}"
 ROTATE_EVERY="${ROTATE_EVERY:-320}"
 LR="${LR:-5e-5}"
@@ -117,11 +120,12 @@ python3 -u training/train_v23_v4.py \
   --data-dir "$DATA_V4" \
   --v3-test-dir "$DATA_V3" \
   --out-dir "$OUT_DIR" \
+  --init-ckpt-file "$INIT_CKPT_FILE" \
   --steps "$STEPS" \
   --eval-every "$EVAL_EVERY" \
   --log-every 100 \
-  --batch 4 \
-  --grad-accum 2 \
+  --batch "$BATCH" \
+  --grad-accum "$GRAD_ACCUM" \
   --crop 448 \
   --lr "$LR" \
   --fault-pos-weight "$FAULT_POS_WEIGHT" \

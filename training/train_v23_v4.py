@@ -456,7 +456,7 @@ def main():
 
     # Verify write access to target HF subdir before downloading 38 GB
     if hf_api is not None:
-        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3", "v2.3b", "v2.3c"):
+        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3", "v2.3b", "v2.3c", "v2.3d"):
             raise ValueError(f"Refusing to overwrite protected HF subdir: {args.hf_subdir!r}")
         probe_p = out_dir / "status.json"
         probe_p.write_text(json.dumps({
