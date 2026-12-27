@@ -1,0 +1,137 @@
+=== [BOOT-DIAG] RiX v2.3c Forensic Diagnostic ===
+POD_ID=vb9xhui4captac | MAX_RUNTIME_SEC=1800 | HF_SUBDIR=v2.3c
+Sun Dec 27 19:55:54 UTC 2026
+Sun Dec 27 19:55:54 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 550.127.08             Driver Version: 550.127.08     CUDA Version: 12.4     |
+|-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  Tesla V100-SXM2-16GB           On  |   00000000:85:00.0 Off |                    0 |
+| N/A   27C    P0             41W /  300W |       1MiB /  16384MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+                                                                                         
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI        PID   Type   Process name                              GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+Filesystem      Size  Used Avail Use% Mounted on
+overlay          25G  229M   25G   1% /
+overlay          25G  229M   25G   1% /
+=== [1/2] Installing dependencies ===
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+=== [2/2] Running training/diag_v23c_brgm.py ===
+=== RiX v2.3c Forensic Diagnostic | device=cuda ===
+Fetching 34 files:   0%|          | 0/34 [00:00<?, ?it/s]Fetching 34 files:   3%|▎         | 1/34 [00:01<00:34,  1.06s/it]Fetching 34 files:   9%|▉         | 3/34 [00:01<00:13,  2.26it/s]Fetching 34 files:  12%|█▏        | 4/34 [00:01<00:10,  2.99it/s]Fetching 34 files:  18%|█▊        | 6/34 [00:02<00:10,  2.65it/s]Fetching 34 files:  21%|██        | 7/34 [00:03<00:11,  2.30it/s]Fetching 34 files:  26%|██▋       | 9/34 [00:03<00:07,  3.44it/s]Fetching 34 files:  29%|██▉       | 10/34 [00:04<00:09,  2.49it/s]Fetching 34 files:  32%|███▏      | 11/34 [00:04<00:07,  2.93it/s]Fetching 34 files:  41%|████      | 14/34 [00:04<00:04,  4.79it/s]Fetching 34 files:  44%|████▍     | 15/34 [00:04<00:04,  4.69it/s]Fetching 34 files:  47%|████▋     | 16/34 [00:05<00:04,  4.21it/s]Fetching 34 files:  50%|█████     | 17/34 [00:05<00:03,  4.57it/s]Fetching 34 files:  53%|█████▎    | 18/34 [00:05<00:03,  4.48it/s]Fetching 34 files:  56%|█████▌    | 19/34 [00:05<00:03,  4.29it/s]Fetching 34 files:  62%|██████▏   | 21/34 [00:06<00:02,  4.66it/s]Fetching 34 files:  65%|██████▍   | 22/34 [00:06<00:02,  4.98it/s]Fetching 34 files:  68%|██████▊   | 23/34 [00:06<00:01,  5.59it/s]Fetching 34 files:  74%|███████▎  | 25/34 [00:06<00:02,  4.33it/s]Fetching 34 files:  76%|███████▋  | 26/34 [00:07<00:01,  4.68it/s]Fetching 34 files:  79%|███████▉  | 27/34 [00:07<00:01,  5.30it/s]Fetching 34 files:  82%|████████▏ | 28/34 [00:07<00:01,  3.89it/s]Fetching 34 files:  85%|████████▌ | 29/34 [00:07<00:01,  4.22it/s]Fetching 34 files:  91%|█████████ | 31/34 [00:08<00:00,  5.46it/s]Fetching 34 files:  94%|█████████▍| 32/34 [00:08<00:00,  4.67it/s]Fetching 34 files:  97%|█████████▋| 33/34 [00:08<00:00,  3.68it/s]Fetching 34 files: 100%|██████████| 34/34 [00:08<00:00,  4.35it/s]Fetching 34 files: 100%|██████████| 34/34 [00:08<00:00,  3.81it/s]
+[DL val+test] 16 val + 18 test shards in 9.3s
+[DL train sample] 30/296 train shards in 11.1s
+[VAL BRGM] Loaded 40 BRGM real validation tiles
+[MODELS] Loaded v2.2, v2.3c@2000 (best_fp16.pt), v2.3c@4000 (last_fp16.pt)
+
+=== [1/3] AUTOPSY ON BRGM REAL VALIDATION (40 tiles) ===
+  v2.2: {"tuiles": 40, "ARAND": 0.09771492393098526, "bord_F": 0.48652265703204645, "petites": 0.3881578947368421, "p40_200": 0.12698412698412698, "grandes": 0.8954869358669834, "surface": 0.9526616096496582, "F1_failles": 0.5684256432621021, "F1_f05": 0.3332640188535385, "vi_merge": 0.3032, "vi_split": 0.295, "gt_n_units": 14.22, "pred_n_units": 13.6, "unit_ratio": 1.007, "gt_med_area": 4811.5, "pred_med_area": 8340.5, "aff_short_mean": 0.985, "aff_long_mean": 0.8463, "aff_short_low_frac": 0.012, "pf_mean": 0.0012}
+  v2.3c_step2000: {"tuiles": 40, "ARAND": 0.10100214904784985, "bord_F": 0.49031214520639776, "petites": 0.42105263157894735, "p40_200": 0.19047619047619047, "grandes": 0.8883610451306413, "surface": 0.9389593124389648, "F1_failles": 0.763236184608904, "F1_f05": 0.6827924977671926, "vi_merge": 0.2838, "vi_split": 0.3134, "gt_n_units": 14.22, "pred_n_units": 14.1, "unit_ratio": 1.001, "gt_med_area": 4811.5, "pred_med_area": 6707.8, "aff_short_mean": 0.9815, "aff_long_mean": 0.8413, "aff_short_low_frac": 0.0152, "pf_mean": 0.0017}
+  v2.3c_step4000: {"tuiles": 40, "ARAND": 0.22351399793661314, "bord_F": 0.39530389795759346, "petites": 0.3026315789473684, "p40_200": 0.12698412698412698, "grandes": 0.6532066508313539, "surface": 0.7366430282592773, "F1_failles": 0.7778239838910898, "F1_f05": 0.7627703574909771, "vi_merge": 0.2294, "vi_split": 0.7663, "gt_n_units": 14.22, "pred_n_units": 10.32, "unit_ratio": 0.735, "gt_med_area": 4811.5, "pred_med_area": 9048.2, "aff_short_mean": 0.9839, "aff_long_mean": 0.8535, "aff_short_low_frac": 0.0135, "pf_mean": 0.002}
+[FIG] Saved diag_step4000_brgm.png
+
+=== [2/3] AUDIT OF BRGM REAL TRAINING TILES ===
+[AUDIT] Found 1242 clean BRGM real tiles in 30 sampled train shards
+  AUDIT SUMMARY: {
+  "n_audited": 600,
+  "white_gt_20pct": 0.0,
+  "white_gt_50pct": 0.0,
+  "black_gt_10pct": 0.0,
+  "bg_gt_10pct": 0.0,
+  "bg_gt_30pct": 0.0,
+  "single_unit_frac": 0.0,
+  "n_units_median": 15.0,
+  "med_area_median": 3445.2,
+  "edge_align_p10": 0.8608,
+  "edge_align_p25": 0.9536,
+  "edge_align_p50": 0.9843,
+  "edge_align_lt_040": 0.0,
+  "edge_align_lt_055": 0.0,
+  "worst_depts_by_align": [
+    {
+      "dept": "BRGM-066",
+      "n": 109,
+      "align_med": 0.9698,
+      "white_mean": 0.0006,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-073",
+      "n": 24,
+      "align_med": 0.9723,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-021",
+      "n": 18,
+      "align_med": 0.9745,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-088",
+      "n": 13,
+      "align_med": 0.9773,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-065",
+      "n": 119,
+      "align_med": 0.9803,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-034",
+      "n": 12,
+      "align_med": 0.9824,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-029",
+      "n": 13,
+      "align_med": 0.9858,
+      "white_mean": 0.0013,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-009",
+      "n": 12,
+      "align_med": 0.9859,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-042",
+      "n": 84,
+      "align_med": 0.9865,
+      "white_mean": 0.0007,
+      "bg_mean": 0.0
+    },
+    {
+      "dept": "BRGM-043",
+      "n": 146,
+      "align_med": 0.9895,
+      "white_mean": 0.0,
+      "bg_mean": 0.0
+    }
+  ]
+}
+
+=== [3/3] FAIR HEAD-TO-HEAD: v2.2 vs v2.3c ON FULL V4 TEST ===
+[V4 TEST] Loaded 1852 tiles
+[WATCHDOG] MAX_RUNTIME_SEC=1800 reached -> forcing stop
+=== [SHUTDOWN-DIAG] exit_code=0 at Sun Dec 27 20:25:55 UTC 2026 ===

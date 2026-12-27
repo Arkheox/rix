@@ -525,3 +525,72 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
 
 
 
+
+
+---
+
+## 15. Entraînement `v2.3b` sur le nouveau `rix-dataset-v4` régénéré (26–27 décembre 2026) — Bug EMA BatchNorm
+
+- **Contexte** : renommage du projet en **RiX (Raster Intelligence eXtraction)** par ArkheOx (`PerfectWin7777/rix`, `PerfectWin/rix-dataset-v4` : `54 572` tuiles = `50 950` train / `1 770` val / `1 852` test, `330` fichiers Parquet, `~38 Go`, tous les synthétiques régénérés avec le nouveau moteur encre-par-encre décrit dans [`docs/SYNTHETIC_GENERATOR.md`](SYNTHETIC_GENERATOR.md)).
+- **Matériel & coût** : Kaggle `1× NVIDIA Tesla T4` (16 Go), **`4,53 h`** (`271,9 min`), **`0,00 $`** (quota Kaggle).
+- **Réglages** : warm-start depuis `v2.2-proof/best_fp16.pt`, `12 000` pas (`batch=4 × grad_accum=2 = 8`, `crop=448`), `lr=1.2e-4`, `w_fault=0.80`, `fault_pos_weight=16.0`, `shards_per_pool=12`, `rotate_every=480`, `--no-unit-embed`.
+- **Anomalie identifiée (bug EMA BatchNorm)** :
+  - `training/train_v23_v4.py` mettait à jour `ema.parameters()` mais **omettait de copier `ema.buffers()`** (`running_mean` / `running_var` des 328 couches BatchNorm restaient figés aux statistiques de `v2.2` pas 0).
+  - Conséquence : `ema_brgm` a explosé (`0,1085` au pas 2 000 → `0,4003` au pas 6 000), et seul le checkpoint du **pas 2 000** a été sauvegardé (`best_fp16.pt`).
+  - Par ailleurs, certains pools mélangeaient réels et synthétiques dans la moitié V4 (atteignant `76–88 %` de réels dans certains pools).
+- **Vérification indépendante** : recalcul des buffers BatchNorm sans ré-entraînement sur `v2.3b` → remonte les petites unités (`66,9 % → 70,6 %`), les failles BRGM réelles (`0,61 → 0,68`) et la surface (`87,7 % → 88,5 %`), mais ne suffit pas à dépasser `v2.2` (`89,8 %` surface, `85,2 %` grandes unités).
+- **Correctifs appliqués dans commit `bd9fa53`** :
+  - `update_ema()` copie désormais `parameters()` ET `buffers()`, verrouillé par le test unitaire [`tests/test_train_v23.py`](../tests/test_train_v23.py).
+  - Pools stricts **50 % réels (`25 %` BRGM + `25 %` GMNA) / 50 % synthétiques V4**.
+  - Évaluation au pas 0 (baseline `v2.2`), évaluation duale `model` + `ema`, upload périodique de `last_fp16.pt` + `history.csv`, et arrêt automatique BRGM (`> 1,5 × step0_brgm` à partir du pas 4 000).
+- **Fichiers archivés** : [`docs/results_v23b/`](results_v23b/) et `PerfectWin/rix-model/v2.3b/`.
+
+---
+
+## 16. Entraînement `v2.3c` (EMA corrigé, recette `v2.2` restaurée) — 27 décembre 2026
+
+- **Matériel & coût** : Kaggle `1× NVIDIA Tesla T4` (16 Go), **`1,74 h`** (`104,2 min`), **`0,00 $`** (arrêt anticipé propre au pas 4 000).
+- **Réglages** : warm-start `v2.2-proof/best_fp16.pt`, `12 000` pas prévus, `lr=1.2e-4`, `make_optimizer_v21`, `OneCycleLR`, `w_fault=0.55`, `w_cldice=0.35`, `fault_pos_weight=12.0`, `real_fault_boost=2.5`, `M.fill_holes(inst)` + rotations 90°, pools stricts `50,0 %` réels / `50,0 %` synthétiques, RAM `6,6–8,2 Go`.
+- **Trajectoire de validation V4 (`120` tuiles suivies : `40` BRGM réels, `30` GMNA réels, `50` synthétiques V4)** :
+
+| Pas | Perte train (`loss`) | Synthétiques V4 (`ARAND` ↓) | GMNA réels (`ARAND` ↓) | **BRGM réels `Manche 050` (`ARAND` ↓)** | `F1_failles` val | Synthétiques uniques vus |
+|---:|---:|---:|---:|---:|---:|---:|
+| `0` (`v2.2`) | — | `0,1239` | `~0,0538` | `0,0977` | `0,6849` | `0` |
+| **`2 000`** *(sauvé)* | `0,8292` | `0,0886` | `~0,0551` | `0,1013` (mod) / `0,1038` (ema) | `0,8752` | `7 262` |
+| `4 000` *(early-stop)* | **`0,7901`** | **`0,0868`** (ema) | `~0,0660` | **`0,2711` (mod) / `0,2241` (ema)** | **`0,8981`** | `12 876` |
+
+- **Comparaison complète sur l'examen gelé `tonywinter/rix-exam-v3` (`367` tuiles dont `110` vrais scans)** :
+
+| Groupe (`rix-exam-v3`, seuil `0,30`) | `v0.8` | `v2.2` | `v2.3b` *(pas 2k)* | `v2.3c` *(pas 2k)* |
+|---|---:|---:|---:|---:|
+| **BRGM-50k / real (80)** — `ARAND` ↓ / `petites` / `grandes` / `F1` | `0,1285` / `28,9%` / `73,4%` / `0,336` | `0,1366` / `28,5%` / **`74,0%`** / `0,477` | `0,1552` / `27,3%` / `68,0%` / `0,614` | `0,1380` / **`29,2%`** / `72,0%` / **`0,621`** |
+| **GMNA / real (30)** — `ARAND` ↓ / `petites` / `grandes` / `F1` | **`0,0678`** / `74,4%` / **`88,3%`** / `0,341` | `0,0797` / `72,8%` / `87,8%` / **`0,904`** | `0,1130` / `64,5%` / `81,9%` / `0,874` | `0,0906` / **`75,3%`** / `86,0%` / `0,729` |
+| **SYNTH anciens (257)** — `ARAND` ↓ / `F1` | `0,1185` / `0,887` | **`0,1139`** / **`0,900`** | `0,1349` / `0,874` | `0,1362` / `0,840` |
+| **TEST COMPLET (367)** — `ARAND` ↓ / `petites` / `grandes` / `F1` | `0,1165` / `70,7%` / `84,5%` / `0,801` | **`0,1160`** / **`71,4%`** / **`85,5%`** / **`0,897`** | `0,1375` / `66,9%` / `81,9%` / `0,834` | `0,1329` / `70,9%` / `82,7%` / `0,779` |
+| **Seuil calibré `0,15` (`F1` failles)** : BRGM / GMNA / COMPLET | — | `0,662` / `0,890` / **`0,893`** | **`0,684`** / **`0,901`** / `0,847` | `0,669` / `0,819` / `0,803` |
+
+- **Fichiers archivés** : [`docs/results_v23c/`](results_v23c/) et `PerfectWin/rix-model/v2.3c/`.
+
+---
+
+## 17. Diagnostic forensique RunPod de l'effondrement BRGM au pas 4 000 — 27 décembre 2026
+
+- **Script** : [`training/diag_v23c_brgm.py`](../training/diag_v23c_brgm.py) via [`scripts/runpod_diag_v23c.sh`](../scripts/runpod_diag_v23c.sh).
+- **Matériel & coût** : RunPod `1× NVIDIA Tesla V100-SXM2-16GB` (`COMMUNITY`, `0,23 $/h`), `~30 min` (watchdog propre), coût total **`0,12 $`** (solde RunPod restant : `2,09 $`).
+- **Résultat 1 — Audit de qualité des 12 050 vrais scans BRGM du train V4 (`600` tuiles auditées sur 30 shards)** :
+  - Marges blanches (`>20 %`) : **`0,0 %`** | Bordures noires (`>10 %`) : **`0,0 %`** | Trous `inst==0` (`>10 %`) : **`0,0 %`** | Tuiles mono-polygone : **`0,0 %`**.
+  - Alignement contours vecteur / gradients RGB (`±3 px`) : **médiane `98,43 %`**, p25 `95,36 %`, p10 `86,08 %`, fraction `< 55 %` = **`0,0 %`**.
+  - **Conclusion** : les 12 050 vrais scans BRGM sont irréprochables et ne causent pas l'effondrement.
+- **Résultat 2 — Autopsie détaillée sur les 40 vrais scans BRGM de validation (`Manche 050`)** :
+
+| Modèle | `ARAND` ↓ | `bord_F` ↑ | `petites` ↑ | `grandes` ↑ | `surface` ↑ | `F1_failles` (0,30) ↑ | Unités / tuile (GT=`14,2`) | `VI split` (sur-découpage) ↓ | **`VI merge` (fusion)** ↓ | `aff_long` moy. |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `v2.2` | `0,0977` | `0,4865` | `38,8 %` | `89,5 %` | `95,3 %` | `0,5684` | `13,6` (`1,01×`) | `0,3032` | `0,2950` | `0,8463` |
+| `v2.3c` (pas `2 000`) | `0,1010` | **`0,4903`** | **`42,1 %`** | `88,8 %` | `93,9 %` | `0,7632` | `14,1` (`1,00×`) | `0,2838` | `0,3134` | `0,8413` |
+| `v2.3c` (pas `4 000`) | **`0,2235`** | **`0,3953`** | `30,3 %` | **`65,3 %`** | **`73,7 %`** | **`0,7778`** | **`10,3` (`0,74×`)** | `0,2294` | **`0,7663` (×2,6)** | **`0,8535`** |
+
+- **Cause racine prouvée (3 facteurs convergents)** :
+  1. **Déséquilibre de gradient failles vs polygones exclusivement sur BRGM** : `real_fault_boost = 2.5` (ligne 164 de `train_v23_v4.py`) ne s'applique qu'aux vrais scans BRGM, rendant la perte failles `~2,6×` plus lourde que la perte affinités sur BRGM (`F1_failles` monte de `+21 pts`, tandis que le décodeur partagé perd les contacts subtils BRGM → **fusion massive `VI merge ×2,6`**). GMNA et V4 synthétique (sans ce `×2.5`) restent intacts.
+  2. **`small_unit_weights(max_w=1.8, max_offset=3)`** (absent de `v2.2`) : surpondère les arêtes courtes attractives sans renforcer les arêtes longues répulsives, biaisant Mutex Watershed vers la fusion (`aff_long` monte `0,841 → 0,854`).
+  3. **`OneCycleLR` à `lr = 1.2e-4` sur `12 000` pas** : maintient le LR au plafond (`1.2e-4` / `1.8e-4` têtes) jusqu'au pas ~5 000 lors d'un warm-start depuis un modèle `v2.2` déjà convergé.
+- **Décision pour `v2.3d`** : supprimer `small_unit_weights`, réduire `real_fault_boost` (`2.5 → 1.25`) et `w_fault` (`0.55 → 0.40`), abaisser le LR d'affinage (`1.2e-4 → 5e-5` sur `8 000` pas), puis évaluer sur `rix-exam-v3` **et** sur le test V4.
