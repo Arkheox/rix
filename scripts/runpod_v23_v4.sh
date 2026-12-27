@@ -11,12 +11,18 @@ OUT_DIR="/workspace/v23_out"
 DATA_V4="/workspace/v4_data"
 DATA_V3="/workspace/rix_exam_v3"
 LOG_FILE="${OUT_DIR}/run.log"
-HF_SUBDIR="${HF_SUBDIR:-v2.3b}"
-MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-14400}"
-STEPS="${STEPS:-12000}"
-EVAL_EVERY="${EVAL_EVERY:-2000}"
+HF_SUBDIR="${HF_SUBDIR:-v2.3d}"
+MAX_RUNTIME_SEC="${MAX_RUNTIME_SEC:-10800}"
+STEPS="${STEPS:-8000}"
+EVAL_EVERY="${EVAL_EVERY:-1000}"
 SHARDS_PER_POOL="${SHARDS_PER_POOL:-12}"
-ROTATE_EVERY="${ROTATE_EVERY:-480}"
+ROTATE_EVERY="${ROTATE_EVERY:-320}"
+LR="${LR:-5e-5}"
+W_FAULT="${W_FAULT:-0.40}"
+FAULT_POS_WEIGHT="${FAULT_POS_WEIGHT:-12.0}"
+REAL_FAULT_BOOST="${REAL_FAULT_BOOST:-1.25}"
+EARLY_STOP_START="${EARLY_STOP_START:-2000}"
+ALSO_EVAL_V4_TEST="${ALSO_EVAL_V4_TEST:-400}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 
 mkdir -p "$OUT_DIR" "$DATA_V4" "$DATA_V3"
@@ -104,7 +110,7 @@ if [ ! -f "$DATA_V3/test-00000.parquet" ]; then
   exit 1
 fi
 
-echo "=== [3/4] Training & Evaluation RiX ${HF_SUBDIR} (${STEPS} steps, warm-start v2.2 -> rix-dataset-v4) ==="
+echo "=== [3/4] Training & Evaluation RiX ${HF_SUBDIR} (${STEPS} steps, lr=${LR}, w_fault=${W_FAULT}, real_fault_boost=${REAL_FAULT_BOOST}) ==="
 python3 -u training/train_v23_v4.py \
   --hf-dataset PerfectWin/rix-dataset-v4 \
   --data-dir "$DATA_V4" \
@@ -116,9 +122,13 @@ python3 -u training/train_v23_v4.py \
   --batch 4 \
   --grad-accum 2 \
   --crop 448 \
-  --lr 1.2e-4 \
-  --fault-pos-weight 16.0 \
-  --w-fault 0.80 \
+  --lr "$LR" \
+  --fault-pos-weight "$FAULT_POS_WEIGHT" \
+  --w-fault "$W_FAULT" \
+  --w-cldice 0.35 \
+  --real-fault-boost "$REAL_FAULT_BOOST" \
+  --early-stop-start "$EARLY_STOP_START" \
+  --also-eval-v4-test "$ALSO_EVAL_V4_TEST" \
   --no-unit-embed \
   --max-real-anchor 4000 \
   --shards-per-pool "$SHARDS_PER_POOL" \

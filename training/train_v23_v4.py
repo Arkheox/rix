@@ -90,13 +90,14 @@ def update_ema(ema, model, decay=0.995):
 class V4TrainDataset(Dataset):
     """Dataset PyTorch sur un pool de lignes Parquet compressées en RAM, retournant aussi `inst_gt` pour UnitEmbedHead."""
 
-    def __init__(self, rows, offsets, crop=448, augment=True, seed=2026, real_fault_boost=2.5):
+    def __init__(self, rows, offsets, crop=448, augment=True, seed=2026, real_fault_boost=1.25, use_small_unit_weights=False):
         self.rows = rows
         self.offsets = offsets
         self.crop = int(crop)
         self.augment = bool(augment)
         self.rng = random.Random(seed)
         self.real_fault_boost = float(real_fault_boost)
+        self.use_small_unit_weights = bool(use_small_unit_weights)
 
     def __len__(self):
         return len(self.rows)
@@ -153,8 +154,10 @@ class V4TrainDataset(Dataset):
                     ink7 = ink7[:, ::-1, :].copy()
 
         aff, mask = M.affinity_targets(inst)
-        sw = M2.small_unit_weights(inst, self.offsets, max_w=1.8, ref_area=1200.0, max_offset=3)
-        mask = (mask.astype(np.float32) * sw).astype(np.float32)
+        mask = mask.astype(np.float32)
+        if self.use_small_unit_weights:
+            sw = M2.small_unit_weights(inst, self.offsets, max_w=1.8, ref_area=1200.0, max_offset=3)
+            mask = (mask * sw).astype(np.float32)
 
         x_t = torch.from_numpy(np.ascontiguousarray(rgb).transpose(2, 0, 1))
         aff_t = torch.from_numpy(aff.astype(np.float32))
@@ -376,27 +379,30 @@ def main():
     ap.add_argument("--out-dir", default="/tmp/v23_out")
     ap.add_argument("--init-ckpt-repo", default="PerfectWin/rix-model")
     ap.add_argument("--init-ckpt-file", default="v2.2-proof/best_fp16.pt")
-    ap.add_argument("--steps", type=int, default=6000)
-    ap.add_argument("--eval-every", type=int, default=1500)
+    ap.add_argument("--steps", type=int, default=8000)
+    ap.add_argument("--eval-every", type=int, default=1000)
     ap.add_argument("--log-every", type=int, default=100)
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--grad-accum", type=int, default=2)
     ap.add_argument("--crop", type=int, default=448)
-    ap.add_argument("--lr", type=float, default=1.2e-4)
+    ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--fault-pos-weight", type=float, default=12.0)
-    ap.add_argument("--w-fault", type=float, default=0.55)
+    ap.add_argument("--w-fault", type=float, default=0.40)
     ap.add_argument("--w-cldice", type=float, default=0.35)
-    ap.add_argument("--real-fault-boost", type=float, default=2.5)
+    ap.add_argument("--real-fault-boost", type=float, default=1.25)
+    ap.add_argument("--small-unit-weights", action="store_true", help="Enable small_unit_weights (off by default to match v2.2)")
+    ap.add_argument("--early-stop-start", type=int, default=2000, help="Step from which BRGM early-stop guard activates")
+    ap.add_argument("--also-eval-v4-test", type=int, default=400, help="Stratified V4 test tiles to evaluate (0=skip)")
     ap.add_argument("--w-unit-emb", type=float, default=0.25)
     ap.add_argument("--no-unit-embed", action="store_true", help="Disable UnitEmbedHead (use 0-param raw_ink_masked_median instead)")
     ap.add_argument("--max-real-anchor", type=int, default=4000, help="Cap real anchor rows per source in RAM (Kaggle-safe)")
     ap.add_argument("--shards-per-pool", type=int, default=12)
-    ap.add_argument("--rotate-every", type=int, default=480)
+    ap.add_argument("--rotate-every", type=int, default=320)
     ap.add_argument("--val-max", type=int, default=120)
     ap.add_argument("--max-train-shards", type=int, default=0, help="Optional cap on train shards (0 = all shards)")
     ap.add_argument("--skip-final-test", action="store_true", help="Skip final exam (benchmark runs only)")
     ap.add_argument("--push-hf", default="PerfectWin/rix-model")
-    ap.add_argument("--hf-subdir", default="v2.3c")
+    ap.add_argument("--hf-subdir", default="v2.3d")
     ap.add_argument("--smoke-test", action="store_true")
     args = ap.parse_args()
     if args.no_unit_embed:
@@ -409,7 +415,7 @@ def main():
 
     if args.smoke_test:
         print("[SMOKE TEST] Verifying v2.3 model + UnitEmbedHead + loss + EMA buffers on synthetic data...", flush=True)
-        cfg = {**M2.DEFAULT_CFG_V2, "version": "2.3c", "unit_embed": True, "unit_embed_dim": 16}
+        cfg = {**M2.DEFAULT_CFG_V2, "version": "2.3d", "unit_embed": True, "unit_embed_dim": 16}
         model = M2.RixV2(cfg, pretrained=False).to(dev)
         ema = M2.RixV2(cfg, pretrained=False).to(dev)
         ema.load_state_dict(model.state_dict())
@@ -450,7 +456,7 @@ def main():
 
     # Verify write access to target HF subdir before downloading 38 GB
     if hf_api is not None:
-        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3", "v2.3b"):
+        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3", "v2.3b", "v2.3c"):
             raise ValueError(f"Refusing to overwrite protected HF subdir: {args.hf_subdir!r}")
         probe_p = out_dir / "status.json"
         probe_p.write_text(json.dumps({
@@ -598,6 +604,7 @@ def main():
             augment=True,
             seed=2026 + pool_idx,
             real_fault_boost=args.real_fault_boost,
+            use_small_unit_weights=args.small_unit_weights,
         )
         dl = DataLoader(ds, batch_size=args.batch, shuffle=True, num_workers=2, pin_memory=(dev.type == "cuda"), drop_last=True)
         n_r = sum(r.get("kind") == "real" for r in pool)
@@ -754,7 +761,7 @@ def main():
             acc_l = {k: 0.0 for k in acc_l}
             n_l = 0
             if (
-                step >= 4000
+                step >= args.early_stop_start
                 and step0_brgm is not None
                 and step0_brgm > 0
                 and not np.isnan(brgm_m)
@@ -811,6 +818,32 @@ def main():
     print(f"\n=== RÉSULTATS TEST v2.3 (SEUIL CALIBRÉ VAL fthr={best_fthr:.2f}) ===", flush=True)
     print(df_cal.to_string(index=False), flush=True)
 
+    # Évaluation stratifiée sur le test V4 (v2.2 init vs nouveau modèle)
+    if args.also_eval_v4_test > 0 and shards.get("test"):
+        v4_all = []
+        for p in shards["test"]:
+            v4_all.extend(_read_parquet_rows(p))
+        v4_real = [r for r in v4_all if r["kind"] == "real"]
+        v4_syn = [r for r in v4_all if r["kind"] != "real"]
+        v4_sub = RP.spread(v4_real, min(len(v4_real), args.also_eval_v4_test // 2)) + RP.spread(
+            v4_syn, min(len(v4_syn), args.also_eval_v4_test - min(len(v4_real), args.also_eval_v4_test // 2))
+        )
+        print(f"\n=== PHASE D : Comparaison équitable v2.2 vs {args.hf_subdir} sur TEST V4 ({len(v4_sub)} tuiles stratifiées) ===", flush=True)
+        m_init = P.load_model(str(init_path), device=str(dev))
+        h2h_rows = []
+        for tag, net in (("v2.2", m_init), (args.hf_subdir, m23)):
+            df_v4 = RP.evaluate_v3(net, v4_sub, device=dev, xform=None, min_size=20, fthr=0.30)
+            for lbl, sub in [("TEST V4 SUB", df_v4), ("REAL", df_v4[df_v4["kind"] == "real"]), ("SYNTH", df_v4[df_v4["kind"] != "real"])]:
+                if len(sub) > 0:
+                    h2h_rows.append({"model": tag, "groupe": lbl, **RP._summarize_records(sub)})
+            for (src, kind), g in df_v4.groupby(["source", "kind"]):
+                h2h_rows.append({"model": tag, "groupe": f"{src} / {kind}", **RP._summarize_records(g)})
+        df_h2h = pd.DataFrame(h2h_rows).round(4)
+        df_h2h.to_csv(out_dir / "v4_test_head_to_head.csv", index=False)
+        print(df_h2h[df_h2h["groupe"].isin(["TEST V4 SUB", "REAL", "SYNTH", "BRGM-50k / real", "GMNA / real"])].to_string(index=False), flush=True)
+        del m_init, v4_all, v4_sub
+        gc.collect()
+
     if use_ue:
         ue_eval = evaluate_unit_embed_matching(m23, test_rows, device=dev, max_tiles=60)
         print("\n=== BENCHMARK UNIT-EMBED-HEAD (v2.3 vs Lab brut) ===", json.dumps(ue_eval, indent=2), flush=True)
@@ -833,6 +866,7 @@ def main():
         "w_cldice": args.w_cldice,
         "fault_pos_weight": args.fault_pos_weight,
         "real_fault_boost": args.real_fault_boost,
+        "small_unit_weights": args.small_unit_weights,
         "step0_brgm": round(float(step0_brgm), 4) if step0_brgm is not None else None,
         "early_stopped": early_stopped,
         "unique_synth_seen": len(seen_synth_ids),
@@ -847,7 +881,7 @@ def main():
     if args.push_hf:
         from huggingface_hub import HfApi
         api = HfApi(token=tok)
-        for fn in ("best_fp16.pt", "last_fp16.pt", "metrics.json", "history.csv", "v23_test_metrics.csv", "v23_calibrated_test_metrics.csv", "v23_visual_check.png"):
+        for fn in ("best_fp16.pt", "last_fp16.pt", "metrics.json", "history.csv", "v23_test_metrics.csv", "v23_calibrated_test_metrics.csv", "v4_test_head_to_head.csv", "v23_visual_check.png"):
             fp = out_dir / fn
             if fp.exists():
                 api.upload_file(path_or_fileobj=str(fp), path_in_repo=f"{args.hf_subdir}/{fn}", repo_id=args.push_hf, repo_type="model")
