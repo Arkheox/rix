@@ -622,3 +622,10 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
   - `GMNA / real` (`30` tuiles) : `F1_failles = 0,8341`, `ARAND = 0,0951`, `surface = 94,3 %`.
   - `TEST COMPLET` (`367` tuiles) : `ARAND = 0,1368`, `surface = 87,7 %`, `F1_failles = 0,7968` (seuil `0,15`) / `0,7692` (seuil `0,30`).
 - **Fichiers archivés** : [`docs/results_v23d/`](results_v23d/) et `PerfectWin/rix-model/v2.3d/`.
+
+
+### 18.3 Ablation polissage `v2.3e` (`batch=8`, `lr=1.5e-5`, `w_fault=0.25`, `1 500` pas) — 27 décembre 2026
+
+- **Matériel & coût** : RunPod `1× NVIDIA GeForce RTX 4090` (24 Go, `COMMUNITY`, `0,34 $/h`), `~25 min` (`0,17 $`, coupé proprement après le pas 1 500, solde restant `0,87 $`).
+- **Résultat** : aucun pas (`500` : `0,1043` | `1 000` : `0,0902` | `1 500` : `0,1036`) n'a battu le point de départ `v2.3d` (`0,0874`).
+- **Décision** : **`v2.3d` (`PerfectWin/rix-model/v2.3d/best_fp16.pt`) est confirmé comme meilleur modèle V4** (record failles BRGM réelles `0,693`, `+10` à `+17 pts` failles sur vrais scans, `-41 %` d'erreur sur les 6 continents réalistes).
