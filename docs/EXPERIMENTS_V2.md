@@ -525,3 +525,61 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
 
 
 
+
+---
+
+## 15. Expérience `v2.3b` : résultats, bug d'EMA et nécessité d'un nouvel entraînement `v2.3c` — 27 décembre 2026
+
+### 15.1 Résultats bruts de `v2.3b` (Kaggle T4, 12 000 pas, 267 min)
+
+Examen gelé `rix-exam-v3` (367 tuiles), seuil de failles `0,30` :
+
+| Mesure | `v2.2` | `v2.3b` |
+|---|---:|---:|
+| Petites unités retrouvées | **71,4 %** | 66,9 % |
+| Grandes unités retrouvées | **85,5 %** | 81,9 % |
+| Surface bien classée | **90,0 %** | 87,7 % |
+| F1 failles, tout l'examen | **0,897** | 0,834 |
+| F1 failles, vrais scans BRGM | 0,477 | **0,614** |
+
+`v2.3b` ne remplace pas `v2.2`. Sur la validation, l'erreur ARAND des vrais scans BRGM passe de `0,109` (pas 2 000) à `0,400`
+(pas 6 000), puis `0,382` (pas 12 000). Le modèle gardé est donc celui du pas 2 000 ; les poids suivants n'ont pas été sauvegardés.
+
+### 15.2 Bugs trouvés
+
+1. **EMA incomplète (cause principale identifiée).** `train_v23_v4.py` copiait les poids vers le modèle EMA, mais pas ses buffers
+   BatchNorm. Preuve : les `328` statistiques BatchNorm de `v2.3` et de `v2.3b` sont identiques à celles de `v2.2`, alors que
+   `513` tenseurs de poids sur `518` ont changé. Le modèle noté et sauvegardé avait donc des poids nouveaux et une normalisation ancienne.
+   `run_gpu_proof_v21.py` (`v2.1`, `v2.2`) n'avait pas ce bug.
+2. **Mélange déséquilibré.** La moitié « V4 global » contenait aussi des vrais scans : `50` à `88 %` de réels selon les groupes, au lieu de `50 %`.
+3. **Écarts avec la recette `v2.2`.** Il manquait `fill_holes` et les rotations de 90° ; les poids des pertes de failles étaient différents.
+
+Piste écartée : le séparateur gelé ne dérive pas (`0` buffer BatchNorm modifié sur `92` après deux passages en mode entraînement).
+
+### 15.3 Réparation sans réentraînement
+
+Les statistiques BatchNorm du tronc sont recalculées sur `240` tuiles d'entraînement (`120` réelles, `120` synthétiques).
+`v2.2` reçoit le même traitement et sert de témoin. Même examen, seuil `0,30`, calcul sur CPU :
+
+| Mesure | `v2.2` témoin | `v2.3` réparé | `v2.3b` réparé |
+|---|---:|---:|---:|
+| Petites unités retrouvées | 70,5 % | **72,4 %** | 70,6 % |
+| Grandes unités retrouvées | **85,2 %** | 84,9 % | 82,7 % |
+| Surface bien classée | 89,8 % | **89,9 %** | 88,5 % |
+| F1 failles, tout l'examen | **0,864** | 0,845 | 0,799 |
+| F1 failles, vrais scans BRGM | 0,531 | 0,608 | **0,681** |
+| F1 failles, vrais scans GMNA | **0,890** | 0,705 | 0,884 |
+
+Le bug explique une partie du recul, pas tout. Ces modèles viennent d'étapes précoces (pas 2 000 pour `v2.3b`) : on ne peut pas encore
+conclure sur l'apport du dataset V4. Ce recalcul est un diagnostic, il ne remplace pas un entraînement correct.
+
+### 15.4 Contrôle des nouveaux scans BRGM
+
+Sur `60` tuiles tirées dans 6 fichiers des 40 nouveaux départements, `2` échouent au contrôle de couleur (les polygones n'expliquent
+pas mieux la couleur que des contours déplacés). Après examen visuel, l'une (`BRGM-066`) a des contours sans rapport avec la carte ;
+l'autre (`BRGM-084`) est bien placée mais ne sépare pas des zones pourtant dessinées différemment. Un tri automatique reste à faire.
+
+### 15.5 Suite : `v2.3c`
+
+Le commit `bd9fa53` corrige les trois points, évalue aussi le pas 0, note le modèle et son EMA, sauvegarde `last_fp16.pt` à chaque
+évaluation et arrête l'entraînement si l'erreur BRGM dépasse `1,5` fois celle du départ. Résultats à compléter après l'examen.
