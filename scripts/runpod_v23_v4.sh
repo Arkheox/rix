@@ -32,6 +32,7 @@ echo "=== [BOOT-V23B] RiX ${HF_SUBDIR} on PerfectWin/rix-dataset-v4 ==="
 echo "POD_ID=${RUNPOD_POD_ID:-unknown} | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC} | STEPS=${STEPS} | POOL=${SHARDS_PER_POOL}/${ROTATE_EVERY}"
 date -u
 nvidia-smi || true
+python3 -c "import torch; assert torch.cuda.is_available(), 'FATAL: CUDA not available in PyTorch on this host!'; print('[GPU OK]', torch.cuda.get_device_name(0))"
 df -h / /workspace
 
 export KAGGLE_USERNAME="${KAGGLE_USERNAME:-${KAGGLE_USER_NAME:-tonywinter}}"
