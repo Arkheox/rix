@@ -78,15 +78,25 @@ def _get_bytes(r, bkey, rawkey):
     return None
 
 
+def update_ema(ema, model, decay=0.995):
+    """Update EMA weights AND copy all buffers (BatchNorm running_mean/running_var)."""
+    with torch.no_grad():
+        for pe, pm in zip(ema.parameters(), model.parameters()):
+            pe.data.mul_(decay).add_(pm.data, alpha=1.0 - decay)
+        for be, bm in zip(ema.buffers(), model.buffers()):
+            be.copy_(bm)
+
+
 class V4TrainDataset(Dataset):
     """Dataset PyTorch sur un pool de lignes Parquet compressées en RAM, retournant aussi `inst_gt` pour UnitEmbedHead."""
 
-    def __init__(self, rows, offsets, crop=448, augment=True, seed=2026):
+    def __init__(self, rows, offsets, crop=448, augment=True, seed=2026, real_fault_boost=2.5):
         self.rows = rows
         self.offsets = offsets
         self.crop = int(crop)
         self.augment = bool(augment)
         self.rng = random.Random(seed)
+        self.real_fault_boost = float(real_fault_boost)
 
     def __len__(self):
         return len(self.rows)
@@ -95,6 +105,7 @@ class V4TrainDataset(Dataset):
         r = self.rows[idx]
         rgb = _decode_rgb(_get_bytes(r, "image_b", "image"))
         inst = _decode_inst(_get_bytes(r, "inst_b", "instances"))
+        inst = M.fill_holes(inst)
         flt = (_decode_u8(_get_bytes(r, "flt_b", "faults")) > 0).astype(np.uint8)
         pl_b = _get_bytes(r, "plate_b", "plate")
         plate = _decode_rgb(pl_b) if (pl_b is not None and r.get("has_plate", True)) else None
@@ -115,6 +126,15 @@ class V4TrainDataset(Dataset):
                 ink7 = ink7[:, y0 : y0 + c, x0 : x0 + c]
 
         if self.augment:
+            k = self.rng.randint(0, 3)
+            if k:
+                rgb = np.rot90(rgb, k).copy()
+                inst = np.rot90(inst, k).copy()
+                flt = np.rot90(flt, k).copy()
+                if plate is not None:
+                    plate = np.rot90(plate, k).copy()
+                if ink7 is not None:
+                    ink7 = np.rot90(ink7, k, axes=(1, 2)).copy()
             if self.rng.random() < 0.5:
                 rgb = rgb[:, ::-1].copy()
                 inst = inst[:, ::-1].copy()
@@ -140,7 +160,10 @@ class V4TrainDataset(Dataset):
         aff_t = torch.from_numpy(aff.astype(np.float32))
         mask_t = torch.from_numpy(mask.astype(np.float32))
         flt_t = torch.from_numpy(flt[None].astype(np.float32))
-        has_flt = torch.tensor(1.0 if r.get("has_fault_gt", True) else 0.0, dtype=torch.float32)
+        flt_w = float(bool(r.get("has_fault_gt", True))) * (
+            self.real_fault_boost if (r.get("source") == "BRGM-50k" and r.get("kind") == "real") else 1.0
+        )
+        has_flt = torch.tensor(flt_w, dtype=torch.float32)
         inst_t = torch.from_numpy(inst.astype(np.int64))
         has_pl = torch.tensor(1.0 if plate is not None else 0.0, dtype=torch.float32)
         pl_t = torch.from_numpy((plate.astype(np.float32) / 255.0).transpose(2, 0, 1)) if plate is not None else torch.zeros(3, c, c, dtype=torch.float32)
@@ -360,8 +383,10 @@ def main():
     ap.add_argument("--grad-accum", type=int, default=2)
     ap.add_argument("--crop", type=int, default=448)
     ap.add_argument("--lr", type=float, default=1.2e-4)
-    ap.add_argument("--fault-pos-weight", type=float, default=16.0)
-    ap.add_argument("--w-fault", type=float, default=0.80)
+    ap.add_argument("--fault-pos-weight", type=float, default=12.0)
+    ap.add_argument("--w-fault", type=float, default=0.55)
+    ap.add_argument("--w-cldice", type=float, default=0.35)
+    ap.add_argument("--real-fault-boost", type=float, default=2.5)
     ap.add_argument("--w-unit-emb", type=float, default=0.25)
     ap.add_argument("--no-unit-embed", action="store_true", help="Disable UnitEmbedHead (use 0-param raw_ink_masked_median instead)")
     ap.add_argument("--max-real-anchor", type=int, default=4000, help="Cap real anchor rows per source in RAM (Kaggle-safe)")
@@ -371,7 +396,7 @@ def main():
     ap.add_argument("--max-train-shards", type=int, default=0, help="Optional cap on train shards (0 = all shards)")
     ap.add_argument("--skip-final-test", action="store_true", help="Skip final exam (benchmark runs only)")
     ap.add_argument("--push-hf", default="PerfectWin/rix-model")
-    ap.add_argument("--hf-subdir", default="v2.3b")
+    ap.add_argument("--hf-subdir", default="v2.3c")
     ap.add_argument("--smoke-test", action="store_true")
     args = ap.parse_args()
     if args.no_unit_embed:
@@ -383,25 +408,30 @@ def main():
     print(f"=== RiX {args.hf_subdir} Training on {args.hf_dataset} | device={dev} ===", flush=True)
 
     if args.smoke_test:
-        print("[SMOKE TEST] Verifying v2.3 model + UnitEmbedHead + loss + visual QC on synthetic data...", flush=True)
-        cfg = {**M2.DEFAULT_CFG_V2, "version": "2.3", "unit_embed": True, "unit_embed_dim": 16}
+        print("[SMOKE TEST] Verifying v2.3 model + UnitEmbedHead + loss + EMA buffers on synthetic data...", flush=True)
+        cfg = {**M2.DEFAULT_CFG_V2, "version": "2.3c", "unit_embed": True, "unit_embed_dim": 16}
         model = M2.RixV2(cfg, pretrained=False).to(dev)
-        loss_fn = M2.RixLossV2(w_fault=args.w_fault, w_cldice=0.15, w_unit_emb=args.w_unit_emb)
-        opt = torch.optim.AdamW(model.parameters(), lr=args.lr)
-        x = torch.randint(0, 255, (1, 3, 128, 128), dtype=torch.uint8, device=dev)
-        inst = torch.ones((1, 128, 128), dtype=torch.long, device=dev)
+        ema = M2.RixV2(cfg, pretrained=False).to(dev)
+        ema.load_state_dict(model.state_dict())
+        loss_fn = M2.RixLossV2(w_fault=args.w_fault, w_cldice=args.w_cldice, w_unit_emb=args.w_unit_emb)
+        opt = RP.make_optimizer_v21(model, lr=args.lr, head_lr_scale=1.5, sep_lr_scale=0.1, weight_decay=1e-4)
+        x = torch.randint(0, 255, (2, 3, 128, 128), dtype=torch.uint8, device=dev)
+        inst = torch.ones((2, 128, 128), dtype=torch.long, device=dev)
         inst[:, :, 64:] = 2
         M.OFFSETS[:] = cfg["offsets"]
         aff, mask = M.affinity_targets(inst[0].cpu().numpy())
-        aff_t = torch.from_numpy(aff[None].astype(np.float32)).to(dev)
-        mask_t = torch.from_numpy(mask[None].astype(np.float32)).to(dev)
-        flt_t = torch.zeros((1, 1, 128, 128), device=dev)
-        pl_t = torch.rand((1, 3, 128, 128), device=dev)
+        aff_t = torch.from_numpy(np.stack([aff, aff]).astype(np.float32)).to(dev)
+        mask_t = torch.from_numpy(np.stack([mask, mask]).astype(np.float32)).to(dev)
+        flt_t = torch.zeros((2, 1, 128, 128), device=dev)
+        pl_t = torch.rand((2, 3, 128, 128), device=dev)
         out = model(x, return_aux=True)
         loss, parts = loss_fn(out, aff_t, mask_t, flt_t, plate_gt=pl_t, inst_gt=inst)
         loss.backward()
         opt.step()
-        print(f"[SMOKE TEST OK] loss={parts}", flush=True)
+        update_ema(ema, model, decay=0.995)
+        for (n_e, b_e), (n_m, b_m) in zip(ema.named_buffers(), model.named_buffers()):
+            assert torch.equal(b_e, b_m), f"EMA buffer mismatch on {n_e}"
+        print(f"[SMOKE TEST OK] loss={parts} | EMA buffers synced=100%", flush=True)
         return
 
     # Fail fast if frozen exam is requested but missing
@@ -420,7 +450,7 @@ def main():
 
     # Verify write access to target HF subdir before downloading 38 GB
     if hf_api is not None:
-        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3"):
+        if args.hf_subdir.strip("/") in ("", "v2.2-proof", "v2.3", "v2.3b"):
             raise ValueError(f"Refusing to overwrite protected HF subdir: {args.hf_subdir!r}")
         probe_p = out_dir / "status.json"
         probe_p.write_text(json.dumps({
@@ -514,51 +544,161 @@ def main():
         w_fault=args.w_fault,
         w_boundary=0.0,
         w_sep=0.0,
-        w_cldice=0.15,
+        w_cldice=args.w_cldice,
         w_unit_emb=args.w_unit_emb,
     )
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.steps, eta_min=args.lr * 0.05)
+    opt = RP.make_optimizer_v21(model, lr=args.lr, head_lr_scale=1.5, sep_lr_scale=0.1, weight_decay=1e-4)
+    max_lrs = [g["lr"] for g in opt.param_groups]
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=max_lrs, total_steps=args.steps, pct_start=0.08)
     scaler = torch.amp.GradScaler("cuda", enabled=(dev.type == "cuda"))
 
+    seen_synth_ids = set()
+    shard_cursor = 0
+
     def load_pool(pool_idx):
+        nonlocal shard_cursor
         from concurrent.futures import ThreadPoolExecutor
         t_lp = time.time()
-        s_idx = (pool_idx * args.shards_per_pool) % len(train_shards)
-        chosen = [train_shards[(s_idx + j) % len(train_shards)] for j in range(min(args.shards_per_pool, len(train_shards)))]
-        v4_part = []
-        with ThreadPoolExecutor(max_workers=min(4, len(chosen))) as ex:
-            for rows_c in ex.map(_read_parquet_rows, chosen):
-                v4_part.extend(rows_c)
-        # Équilibrage strict : 50 % Dataset v4 global + 25 % BRGM réel + 25 % GMNA réel
+        syn_part = []
+        shards_read = 0
+        # Read shards_per_pool shards (and advance further only if a group had < 500 synthetic tiles)
+        while shards_read < len(train_shards):
+            take = min(args.shards_per_pool, len(train_shards) - shards_read) if shards_read == 0 else 4
+            chosen = [train_shards[(shard_cursor + j) % len(train_shards)] for j in range(take)]
+            shard_cursor = (shard_cursor + take) % len(train_shards)
+            shards_read += take
+            with ThreadPoolExecutor(max_workers=min(4, len(chosen))) as ex:
+                for rows_c in ex.map(_read_parquet_rows, chosen):
+                    for r in rows_c:
+                        if r.get("kind") != "real":
+                            syn_part.append(r)
+            if len(syn_part) >= 500:
+                break
+
+        # Strict 50% synthetic (from V4 shards) / 50% real (25% BRGM + 25% GMNA)
         rng_p = random.Random(1000 + pool_idx)
-        target_v4 = min(len(v4_part), 3000)
-        pool = rng_p.sample(v4_part, target_v4)
-        n_each_real = target_v4 // 2  # 25% BRGM + 25% GMNA = 50% réel au total
-        if real_brgm_anchor:
-            pool.extend([rng_p.choice(real_brgm_anchor) for _ in range(n_each_real)])
-        if real_gmna_anchor:
-            pool.extend([rng_p.choice(real_gmna_anchor) for _ in range(n_each_real)])
+        target_syn = min(len(syn_part), 3000)
+        pool = rng_p.sample(syn_part, target_syn) if len(syn_part) > target_syn else list(syn_part)
+        for r in pool:
+            seen_synth_ids.add(r["id"])
+        n_brgm = target_syn // 2
+        n_gmna = target_syn - n_brgm
+        if real_brgm_anchor and real_gmna_anchor:
+            pool.extend([rng_p.choice(real_brgm_anchor) for _ in range(n_brgm)])
+            pool.extend([rng_p.choice(real_gmna_anchor) for _ in range(n_gmna)])
+        elif real_brgm_anchor:
+            pool.extend([rng_p.choice(real_brgm_anchor) for _ in range(target_syn)])
+        elif real_gmna_anchor:
+            pool.extend([rng_p.choice(real_gmna_anchor) for _ in range(target_syn)])
         rng_p.shuffle(pool)
-        ds = V4TrainDataset(pool, cfg["offsets"], crop=args.crop, augment=True, seed=2026 + pool_idx)
+        ds = V4TrainDataset(
+            pool,
+            cfg["offsets"],
+            crop=args.crop,
+            augment=True,
+            seed=2026 + pool_idx,
+            real_fault_boost=args.real_fault_boost,
+        )
         dl = DataLoader(ds, batch_size=args.batch, shuffle=True, num_workers=2, pin_memory=(dev.type == "cuda"), drop_last=True)
         n_r = sum(r.get("kind") == "real" for r in pool)
+        n_s = len(pool) - n_r
         vram_mb = (torch.cuda.max_memory_allocated() / 1e6) if dev.type == "cuda" else 0.0
         print(
-            f"  [POOL {pool_idx}] {len(pool)} tiles from {len(chosen)} shards "
-            f"(real={n_r} = {100*n_r/max(1,len(pool)):.1f}%) | load={time.time()-t_lp:.2f}s "
-            f"| RSS={RP.get_rss_mb():.0f} Mo | VRAM={vram_mb:.0f} Mo",
+            f"  [POOL {pool_idx}] {len(pool)} tiles from {shards_read} shards "
+            f"(real={n_r}={100*n_r/max(1,len(pool)):.1f}%, synth={n_s}, unique_synth_seen={len(seen_synth_ids)}) "
+            f"| load={time.time()-t_lp:.2f}s | RSS={RP.get_rss_mb():.0f} Mo | VRAM={vram_mb:.0f} Mo",
             flush=True,
         )
         return pool, ds, dl, iter(dl)
 
-    pool_idx = 0
-    pool_rows, tr_ds, tr_dl, tr_it = load_pool(pool_idx)
+    def run_eval_and_sync(step_num, avg_loss, t_start):
+        nonlocal best_sc
+        sc_m, real_m, syn_m, brgm_m, s_m = RP.val_score_v3(model, val_sub, device=dev)
+        if step_num == 0:
+            sc_e, real_e, syn_e, brgm_e, s_e = sc_m, real_m, syn_m, brgm_m, s_m
+        else:
+            sc_e, real_e, syn_e, brgm_e, s_e = RP.val_score_v3(ema, val_sub, device=dev)
+
+        pick_ema = sc_e <= sc_m
+        best_now_sc = sc_e if pick_ema else sc_m
+        best_now_net = ema if pick_ema else model
+        best_now_tag = "ema" if pick_ema else "model"
+
+        row = {
+            "step": step_num,
+            "minutes": round((time.time() - t_start) / 60.0, 2),
+            "loss": round(float(avg_loss), 4),
+            "modele_score": round(float(sc_m), 4),
+            "modele_reel": round(float(real_m), 4),
+            "modele_synth": round(float(syn_m), 4),
+            "modele_brgm": round(float(brgm_m), 4) if not np.isnan(brgm_m) else None,
+            "modele_F1": round(float(s_m.get("F1_failles", 0.0)), 4),
+            "ema_score": round(float(sc_e), 4),
+            "ema_reel": round(float(real_e), 4),
+            "ema_synth": round(float(syn_e), 4),
+            "ema_brgm": round(float(brgm_e), 4) if not np.isnan(brgm_e) else None,
+            "ema_F1": round(float(s_e.get("F1_failles", 0.0)), 4),
+            "meilleur": best_now_tag,
+            "unique_synth_seen": len(seen_synth_ids),
+        }
+        hist.append(row)
+        pd.DataFrame(hist).to_csv(out_dir / "history.csv", index=False)
+        print("  VALIDATION:", json.dumps(row, ensure_ascii=False), flush=True)
+
+        # Save last_fp16.pt at every evaluation so progress is never lost
+        T2.save_fp16_checkpoint(best_now_net, str(out_dir / "last_fp16.pt"), step=step_num, val_score=float(best_now_sc))
+
+        improved = best_now_sc < best_sc
+        if improved:
+            best_sc = best_now_sc
+            T2.save_fp16_checkpoint(best_now_net, str(out_dir / "best_fp16.pt"), step=step_num, val_score=float(best_sc))
+            print(f"  -> Nouveau meilleur best_fp16.pt ({best_now_tag}, step={step_num}, val_score={best_sc:.4f})", flush=True)
+
+        if hf_api is not None:
+            try:
+                hf_api.upload_file(
+                    path_or_fileobj=str(out_dir / "history.csv"),
+                    path_in_repo=f"{args.hf_subdir}/history.csv",
+                    repo_id=args.push_hf,
+                    repo_type="model",
+                )
+                hf_api.upload_file(
+                    path_or_fileobj=str(out_dir / "last_fp16.pt"),
+                    path_in_repo=f"{args.hf_subdir}/last_fp16.pt",
+                    repo_id=args.push_hf,
+                    repo_type="model",
+                )
+                if improved and (out_dir / "best_fp16.pt").exists():
+                    hf_api.upload_file(
+                        path_or_fileobj=str(out_dir / "best_fp16.pt"),
+                        path_in_repo=f"{args.hf_subdir}/best_fp16.pt",
+                        repo_id=args.push_hf,
+                        repo_type="model",
+                    )
+                print(
+                    f"  [HF-SYNC] Uploaded history.csv + last_fp16.pt{' + best_fp16.pt' if improved else ''} "
+                    f"-> {args.push_hf}/{args.hf_subdir}/",
+                    flush=True,
+                )
+            except Exception as e:
+                print(f"  [HF-SYNC WARN] Periodic upload failed (non-fatal): {e}", flush=True)
+        return brgm_m, brgm_e
+
     best_sc = 999.0
     hist = []
     t0 = time.time()
+
+    # Step 0 baseline evaluation
+    print("\n=== PHASE B0 : Évaluation de départ (pas 0, warm-start v2.2) ===", flush=True)
+    step0_brgm_m, _ = run_eval_and_sync(0, 0.0, t0)
+    step0_brgm = float(step0_brgm_m) if not np.isnan(step0_brgm_m) else None
+    print(f"  [BASELINE STEP 0] step0_brgm={step0_brgm} (early-stop threshold > {1.5 * step0_brgm:.4f})" if step0_brgm else "  [BASELINE STEP 0] step0_brgm=None", flush=True)
+
+    pool_idx = 0
+    pool_rows, tr_ds, tr_dl, tr_it = load_pool(pool_idx)
     acc_l = {"total": 0.0, "aff": 0.0, "fault": 0.0, "unit_emb": 0.0}
     n_l = 0
+    early_stopped = False
 
     for step in range(1, args.steps + 1):
         if step > 1 and (step - 1) % args.rotate_every == 0:
@@ -592,9 +732,7 @@ def main():
         scaler.update()
         sched.step()
 
-        with torch.no_grad():
-            for pe, pm in zip(ema.parameters(), model.parameters()):
-                pe.data.mul_(0.995).add_(pm.data, alpha=0.005)
+        update_ema(ema, model, decay=0.995)
 
         for k in acc_l:
             acc_l[k] += step_parts[k]
@@ -612,47 +750,27 @@ def main():
             )
 
         if step % args.eval_every == 0 or step == args.steps:
-            sc, real_ar, syn_ar, brgm_ar, s_val = RP.val_score_v3(ema, val_sub, device=dev)
-            row = {
-                "step": step,
-                "minutes": round((time.time() - t0) / 60.0, 2),
-                "loss": round(acc_l["total"] / max(1, n_l), 4),
-                "ema_score": round(float(sc), 4),
-                "ema_reel": round(float(real_ar), 4),
-                "ema_synth": round(float(syn_ar), 4),
-                "ema_brgm": round(float(brgm_ar), 4) if not np.isnan(brgm_ar) else None,
-                "ema_F1": round(float(s_val.get("F1_failles", 0.0)), 4),
-            }
-            hist.append(row)
-            pd.DataFrame(hist).to_csv(out_dir / "history.csv", index=False)
-            print("  VALIDATION (EMA):", json.dumps(row, ensure_ascii=False), flush=True)
-            improved = sc < best_sc
-            if improved:
-                best_sc = sc
-                T2.save_fp16_checkpoint(ema, str(out_dir / "best_fp16.pt"), step=step, val_score=float(best_sc))
-                print(f"  -> Nouveau meilleur best_fp16.pt (val_score={best_sc:.4f})", flush=True)
-            # Envoi périodique vers HF à chaque évaluation (protège contre toute coupure)
-            if hf_api is not None:
-                try:
-                    hf_api.upload_file(
-                        path_or_fileobj=str(out_dir / "history.csv"),
-                        path_in_repo=f"{args.hf_subdir}/history.csv",
-                        repo_id=args.push_hf,
-                        repo_type="model",
-                    )
-                    if improved and (out_dir / "best_fp16.pt").exists():
-                        hf_api.upload_file(
-                            path_or_fileobj=str(out_dir / "best_fp16.pt"),
-                            path_in_repo=f"{args.hf_subdir}/best_fp16.pt",
-                            repo_id=args.push_hf,
-                            repo_type="model",
-                        )
-                    print(f"  [HF-SYNC] Uploaded history.csv{' + best_fp16.pt' if improved else ''} -> {args.push_hf}/{args.hf_subdir}/", flush=True)
-                except Exception as e:
-                    print(f"  [HF-SYNC WARN] Periodic upload failed (non-fatal): {e}", flush=True)
+            brgm_m, brgm_e = run_eval_and_sync(step, acc_l["total"] / max(1, n_l), t0)
             acc_l = {k: 0.0 for k in acc_l}
             n_l = 0
+            if (
+                step >= 4000
+                and step0_brgm is not None
+                and step0_brgm > 0
+                and not np.isnan(brgm_m)
+                and not np.isnan(brgm_e)
+                and brgm_m > 1.5 * step0_brgm
+                and brgm_e > 1.5 * step0_brgm
+            ):
+                early_stopped = True
+                print(
+                    f"  [EARLY-STOP] step={step}: modele_brgm={brgm_m:.4f} AND ema_brgm={brgm_e:.4f} "
+                    f"both > 1.5 * step0_brgm ({1.5 * step0_brgm:.4f}) -> stopping training early.",
+                    flush=True,
+                )
+                break
 
+    print(f"[TRAIN SUMMARY] unique_synth_seen={len(seen_synth_ids)} | early_stopped={early_stopped}", flush=True)
     del tr_it, tr_dl, tr_ds, pool_rows, real_brgm_anchor, real_gmna_anchor, opt, sched, model, ema
     gc.collect()
     if dev.type == "cuda":
@@ -704,12 +822,20 @@ def main():
 
     meta = {
         "version": cfg["version"],
+        "hf_subdir": args.hf_subdir,
         "dataset": args.hf_dataset,
         "init_from": f"{args.init_ckpt_repo}/{args.init_ckpt_file}",
         "steps": args.steps,
         "batch": args.batch,
         "grad_accum": args.grad_accum,
         "lr": args.lr,
+        "w_fault": args.w_fault,
+        "w_cldice": args.w_cldice,
+        "fault_pos_weight": args.fault_pos_weight,
+        "real_fault_boost": args.real_fault_boost,
+        "step0_brgm": round(float(step0_brgm), 4) if step0_brgm is not None else None,
+        "early_stopped": early_stopped,
+        "unique_synth_seen": len(seen_synth_ids),
         "best_val_score": round(float(best_sc), 4),
         "calibrated_fthr_val": best_fthr,
         "unit_embed_benchmark": ue_eval,
@@ -721,11 +847,11 @@ def main():
     if args.push_hf:
         from huggingface_hub import HfApi
         api = HfApi(token=tok)
-        for fn in ("best_fp16.pt", "metrics.json", "history.csv", "v23_test_metrics.csv", "v23_calibrated_test_metrics.csv", "v23_visual_check.png"):
+        for fn in ("best_fp16.pt", "last_fp16.pt", "metrics.json", "history.csv", "v23_test_metrics.csv", "v23_calibrated_test_metrics.csv", "v23_visual_check.png"):
             fp = out_dir / fn
             if fp.exists():
                 api.upload_file(path_or_fileobj=str(fp), path_in_repo=f"{args.hf_subdir}/{fn}", repo_id=args.push_hf, repo_type="model")
-        print(f"[HF-UP] Uploaded v2.3 artifacts to {args.push_hf}/{args.hf_subdir}/", flush=True)
+        print(f"[HF-UP] Uploaded {args.hf_subdir} artifacts to {args.push_hf}/{args.hf_subdir}/", flush=True)
 
 
 if __name__ == "__main__":
