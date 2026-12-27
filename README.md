@@ -40,19 +40,16 @@ One **GeoPackage** that opens directly in QGIS, with styles already applied:
 | `geology_faults` | fault traces as lines (shown above the units in QGIS) |
 | `geology_legend` | table (no geometry) with the legend entries used |
 
-Attributes of `geology`:
+Attributes of `geology` (clean minimal geological table by default):
 
 | column | meaning |
 |---|---|
+| `id` | sequential polygon identifier |
 | `code` | unit code as printed on the map (empty when not identified) |
 | `name`, `age`, `lithology` | copied from **your legend** for that code. RiX finds the code; it never guesses an age or a lithology |
-| `source` | how the code was found: `read on the map`, `same colour as a unit read on the map`, `unidentified (probable suggestion)`, `unidentified`, `water / outside the map` |
-| `confidence` | probability that the code is right |
-| `text_read` | the text actually read by the OCR |
-| `suggestions` | the 3 most likely codes with their probabilities, so a geologist can decide quickly when the model is not sure |
-| `legend_colour`, `map_colour` | colour of the legend swatch / colour measured on the scan |
-| `area_km2` | polygon area |
+| `legend_colour` | colour of the legend swatch (falls back to scan colour if unidentified) |
 
+Set `RIX_DEBUG_ATTRS=1` (or pass `debug_attrs=True`) to include diagnostic columns (`source`, `confidence`, `text_read`, `suggestions`, `map_colour`, `area_km2`).
 Use `--lang fr` for French layer and column names (`geologie`, `nom`, `lithologie`…).
 
 > **Tip, map looks rotated in QGIS?** The GeoPackage keeps the projection of the input raster. If your QGIS project
