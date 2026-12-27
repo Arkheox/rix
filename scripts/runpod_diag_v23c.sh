@@ -70,8 +70,9 @@ trap terminate_self EXIT
 WATCHDOG_PID=$!
 
 echo "=== [1/2] Installing dependencies ==="
+apt-get update -qq && apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 >/dev/null 2>&1 || true
 pip install -q --no-cache-dir \
-  segmentation-models-pytorch timm numba pyproj rasterio geopandas shapely pyarrow scikit-image scikit-learn pandas Pillow huggingface_hub scipy matplotlib psutil
+  segmentation-models-pytorch timm numba pyproj rasterio geopandas shapely pyarrow scikit-image scikit-learn pandas Pillow huggingface_hub scipy opencv-python-headless matplotlib psutil
 
 cd "$REPO_DIR"
 

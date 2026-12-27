@@ -25,13 +25,16 @@ GPU_CANDIDATES_FAST = [
 GPU_CANDIDATES_CHEAP = [
     ("NVIDIA RTX A5000", "COMMUNITY", 0.16),
     ("NVIDIA RTX A4000", "COMMUNITY", 0.17),
+    ("NVIDIA GeForce RTX 3090", "COMMUNITY", 0.22),
     ("Tesla V100-SXM2-16GB", "COMMUNITY", 0.23),
+    ("NVIDIA RTX A4500", "SECURE", 0.25),
     ("NVIDIA RTX A5000", "SECURE", 0.27),
     ("NVIDIA RTX 4000 Ada Generation", "SECURE", 0.28),
     ("NVIDIA GeForce RTX 4090", "COMMUNITY", 0.34),
     ("NVIDIA A40", "COMMUNITY", 0.35),
-    ("NVIDIA RTX PRO 4000 Blackwell", "SECURE", 0.57),
+    ("NVIDIA L4", "SECURE", 0.44),
     ("NVIDIA A40", "SECURE", 0.59),
+    ("NVIDIA GeForce RTX 4090", "SECURE", 0.59),
 ]
 
 IMAGE_NAME = "pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime"
