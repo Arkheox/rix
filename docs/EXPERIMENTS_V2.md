@@ -594,3 +594,31 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
   2. **`small_unit_weights(max_w=1.8, max_offset=3)`** (absent de `v2.2`) : surpondère les arêtes courtes attractives sans renforcer les arêtes longues répulsives, biaisant Mutex Watershed vers la fusion (`aff_long` monte `0,841 → 0,854`).
   3. **`OneCycleLR` à `lr = 1.2e-4` sur `12 000` pas** : maintient le LR au plafond (`1.2e-4` / `1.8e-4` têtes) jusqu'au pas ~5 000 lors d'un warm-start depuis un modèle `v2.2` déjà convergé.
 - **Décision pour `v2.3d`** : supprimer `small_unit_weights`, réduire `real_fault_boost` (`2.5 → 1.25`) et `w_fault` (`0.55 → 0.40`), abaisser le LR d'affinage (`1.2e-4 → 5e-5` sur `8 000` pas), puis évaluer sur `rix-exam-v3` **et** sur le test V4.
+
+
+---
+
+## 18. Entraînement `v2.3d` (correctifs équilibrés, 100 % du dataset V4 vu) — 27 décembre 2026
+
+- **Contexte** : application directe des 4 correctifs issus du diagnostic forensique (Section 17) : suppression de `small_unit_weights` (retour au masque d'affinités uniforme de `v2.2`), `real_fault_boost = 1.25` (au lieu de `2.5`), `w_fault = 0.40` (au lieu de `0.55`), et taux d'apprentissage d'affinage doux `lr = 5e-5` sur `8 000` pas (`rotate_every = 320`, `shards_per_pool = 12`).
+- **Matériel & coût** : RunPod `1× NVIDIA A40` (48 Go VRAM, `SECURE`, `0,59 $/h`), **`1,42 h`** (`85,4 min` dont `72,7 min` d'entraînement + `12,7 min` d'examens), coût **`~0,87 $`** (solde RunPod restant : `1,07 $`, auto-destruction confirmée).
+  - *Note technique* : un premier pod RTX 3090 Community avait un pilote hôte défectueux (`CUDA unknown error`, repli CPU) — arrêté en urgence (`0,14 $`) et verrouillé définitivement par une assertion `torch.cuda.is_available()` au démarrage dans [`scripts/runpod_v23_v4.sh`](../scripts/runpod_v23_v4.sh) (commit `0fbb7e8`).
+- **Couverture & stabilité** : **`33 839 / 33 839` tuiles synthétiques uniques vues (100 % du dataset V4)**, **`early_stopped = False`** (aucun effondrement BRGM au pas 4 000–8 000 !), meilleur score de validation atteint au **pas 7 000** (`ema_score = 0,0874`, `modele_score = 0,0876`, contre `0,1014` pour `v2.2` au pas 0).
+
+### 18.1 Match équitable `v2.2` vs `v2.3d` sur le Test V4 (`400` tuiles stratifiées : 6 continents + 188 vrais scans, seuil `0,30`)
+
+| Groupe (`Test V4`, seuil `0,30`) | Tuiles | `v2.2` `ARAND` ↓ | **`v2.3d` `ARAND` ↓** | `v2.2` `surface` ↑ | **`v2.3d` `surface` ↑** | `v2.2` `F1_failles` ↑ | **`v2.3d` `F1_failles` ↑** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **TEST V4 COMPLET (stratifié)** | `400` | `0,1115` | **`0,0901`** (-19 %) | `90,4 %` | **`92,6 %`** | `0,6760` | **`0,8823`** (**+20,6 pts**) |
+| **SYNTHÉTIQUES RÉALISTES (6 continents)** | `212` | `0,1227` | **`0,0719`** (-41 %) | `88,9 %` | **`94,6 %`** | `0,6849` | **`0,9543`** (**+26,9 pts**) |
+| **VRAIS SCANS (BRGM + GMNA)** | `188` | **`0,0989`** | `0,1108` | **`92,1 %`** | `90,4 %` | `0,6578` | **`0,7569`** (**+9,9 pts**) |
+| ↳ `BRGM-50k / real` | `80` | **`0,1366`** | `0,1577` | **`86,5 %`** | `83,8 %` | `0,4771` | **`0,6434`** (**+16,6 pts**) |
+| ↳ `GMNA / real` | `108` | **`0,0711`** | `0,0760` | **`96,3 %`** | `95,6 %` | `0,6597` | **`0,7610`** (**+10,1 pts**) |
+
+### 18.2 Examen gelé `tonywinter/rix-exam-v3` (`367` tuiles dont `110` vrais scans)
+
+- **Seuil calibré validation (`fthr = 0,15`)** :
+  - **`BRGM-50k / real` (`80` tuiles)** : **`F1_failles = 0,6926`** (record absolu de tous les modèles, contre `0,6616` pour `v2.2` et `0,3356` pour `v0.8`), `bord_F = 0,4948` (vs `0,4910` pour `v2.2`).
+  - `GMNA / real` (`30` tuiles) : `F1_failles = 0,8341`, `ARAND = 0,0951`, `surface = 94,3 %`.
+  - `TEST COMPLET` (`367` tuiles) : `ARAND = 0,1368`, `surface = 87,7 %`, `F1_failles = 0,7968` (seuil `0,15`) / `0,7692` (seuil `0,30`).
+- **Fichiers archivés** : [`docs/results_v23d/`](results_v23d/) et `PerfectWin/rix-model/v2.3d/`.
