@@ -23,11 +23,15 @@ GPU_CANDIDATES_FAST = [
 ]
 
 GPU_CANDIDATES_CHEAP = [
+    ("NVIDIA RTX A5000", "COMMUNITY", 0.16),
     ("NVIDIA RTX A4000", "COMMUNITY", 0.17),
+    ("Tesla V100-SXM2-16GB", "COMMUNITY", 0.23),
     ("NVIDIA RTX A5000", "SECURE", 0.27),
     ("NVIDIA RTX 4000 Ada Generation", "SECURE", 0.28),
     ("NVIDIA GeForce RTX 4090", "COMMUNITY", 0.34),
     ("NVIDIA A40", "COMMUNITY", 0.35),
+    ("NVIDIA RTX PRO 4000 Blackwell", "SECURE", 0.57),
+    ("NVIDIA A40", "SECURE", 0.59),
 ]
 
 IMAGE_NAME = "pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime"
@@ -105,7 +109,7 @@ def main():
 
     errors = []
     for gpu_id, cloud_type, est_price in candidates:
-        disk_gb = 80 if args.mode == "v23" else (45 if args.mode in ("bench200", "v22", "darpa", "diag") else 30)
+        disk_gb = 80 if args.mode == "v23" else (25 if args.mode == "diag" else (45 if args.mode in ("bench200", "v22", "darpa") else 30))
         min_cpu = 4
         min_mem = 24 if args.mode in ("v23", "bench200") else 16
         inp = {

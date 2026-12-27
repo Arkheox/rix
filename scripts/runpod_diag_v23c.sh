@@ -71,7 +71,7 @@ WATCHDOG_PID=$!
 
 echo "=== [1/2] Installing dependencies ==="
 pip install -q --no-cache-dir \
-  segmentation-models-pytorch timm numba pyproj pyarrow scikit-image scikit-learn pandas Pillow huggingface_hub scipy matplotlib psutil
+  segmentation-models-pytorch timm numba pyproj rasterio geopandas shapely pyarrow scikit-image scikit-learn pandas Pillow huggingface_hub scipy matplotlib psutil
 
 cd "$REPO_DIR"
 
