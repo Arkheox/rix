@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test de 3 minutes max pour prouver que le pod RunPod :
 #   1. Reçoit bien les vrais secrets RunPod (HF_TOKEN, RUNPOD_API_KEY, KAGGLE_KEY)
-#   2. Peut écrire sur Hugging Face (PerfectWin/rix-model/v2.2-proof/selftest.log)
+#   2. Peut écrire sur Hugging Face (arkheox/rix-model/v2.2-proof/selftest.log)
 #   3. Peut accéder au dataset Kaggle (tonywinter/rix-exam-v3)
 #   4. S'AUTO-DÉTRUIT tout seul via GraphQL podTerminate sans intervention externe.
 set -euo pipefail
@@ -25,7 +25,7 @@ if tok and not tok.startswith("{{"):
         HfApi(token=tok).upload_file(
             path_or_fileobj="/workspace/selftest.log",
             path_in_repo="v2.2-proof/selftest.log",
-            repo_id="PerfectWin/rix-model",
+            repo_id="arkheox/rix-model",
             repo_type="model",
         )
         print("[HF-UPLOAD] selftest.log uploaded", flush=True)
@@ -114,7 +114,7 @@ from huggingface_hub import HfApi
 HfApi(token=hf).upload_file(
     path_or_fileobj="/workspace/selftest.log",
     path_in_repo="v2.2-proof/selftest.log",
-    repo_id="PerfectWin/rix-model",
+    repo_id="arkheox/rix-model",
     repo_type="model",
 )
 print("[SELFTEST-ALL-OK] Tous les secrets validés -> auto-destruction dans 5s !", flush=True)

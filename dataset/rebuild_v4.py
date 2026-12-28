@@ -45,7 +45,7 @@ import build_v3_mini as BM  # noqa: E402
 import build_v4_global as V4  # noqa: E402
 import fetch_sources as FS  # noqa: E402
 
-REPO, BASE_REV, BRANCH = "PerfectWin/rix-dataset-v4", "f2d57883", "regen"
+REPO, BASE_REV, BRANCH = "arkheox/rix-dataset-v4", "f2d57883", "regen"
 SPLITS = ("train", "validation", "test")
 SEED = 2026
 PER_FILE = 1000                                          # tuiles par fichier final

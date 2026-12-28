@@ -4,7 +4,7 @@
    - Over-segmentation vs under-segmentation (pred_n_units / gt_n_units, VI split vs merge)
    - Affinity distribution (short-range vs long-range mean)
    - Visual 4-tile comparison grid (Input | GT | v2.2 | v2.3c@2000 | v2.3c@4000)
-2. Audit of BRGM real training tiles in PerfectWin/rix-dataset-v4:
+2. Audit of BRGM real training tiles in arkheox/rix-dataset-v4:
    - White margin fraction, black border fraction, unlabeled bg fraction,
      polygon count, polygon median area, and boundary-to-image edge alignment.
 3. Fair head-to-head evaluation of v2.2 vs v2.3c on the full V4 test split
@@ -316,12 +316,12 @@ def run_smoke_test():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--smoke-test", action="store_true")
-    ap.add_argument("--hf-dataset", default="PerfectWin/rix-dataset-v4")
-    ap.add_argument("--hf-model-repo", default="PerfectWin/rix-model")
+    ap.add_argument("--hf-dataset", default="arkheox/rix-dataset-v4")
+    ap.add_argument("--hf-model-repo", default="arkheox/rix-model")
     ap.add_argument("--data-dir", default="/workspace/v4_diag_data")
     ap.add_argument("--out-dir", default="/workspace/diag_out")
     ap.add_argument("--train-sample-shards", type=int, default=30)
-    ap.add_argument("--push-hf", default="PerfectWin/rix-model")
+    ap.add_argument("--push-hf", default="arkheox/rix-model")
     ap.add_argument("--hf-subdir", default="v2.3c")
     args = ap.parse_args()
 

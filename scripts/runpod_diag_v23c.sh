@@ -31,7 +31,7 @@ if tok and os.path.exists("/workspace/diag_out/diag_run.log"):
     HfApi(token=tok).upload_file(
         path_or_fileobj="/workspace/diag_out/diag_run.log",
         path_in_repo=f"{subdir}/diag_run.log",
-        repo_id="PerfectWin/rix-model",
+        repo_id="arkheox/rix-model",
         repo_type="model",
     )
 PY
@@ -78,12 +78,12 @@ cd "$REPO_DIR"
 
 echo "=== [2/2] Running training/diag_v23c_brgm.py ==="
 python3 -u training/diag_v23c_brgm.py \
-  --hf-dataset PerfectWin/rix-dataset-v4 \
-  --hf-model-repo PerfectWin/rix-model \
+  --hf-dataset arkheox/rix-dataset-v4 \
+  --hf-model-repo arkheox/rix-model \
   --data-dir "$DATA_DIR" \
   --out-dir "$OUT_DIR" \
   --train-sample-shards 30 \
-  --push-hf PerfectWin/rix-model \
+  --push-hf arkheox/rix-model \
   --hf-subdir "$HF_SUBDIR"
 
 kill "$WATCHDOG_PID" 2>/dev/null || true

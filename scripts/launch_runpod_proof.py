@@ -97,7 +97,7 @@ def main():
     docker_args = (
         f'bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates '
         f'&& mkdir -p /workspace && rm -rf /workspace/rix '
-        f'&& git clone --depth 1 -b {args.branch} https://github.com/PerfectWin7777/rix.git /workspace/rix '
+        f'&& git clone --depth 1 -b {args.branch} https://github.com/Arkheox/rix.git /workspace/rix '
         f'&& bash /workspace/rix/{script_rel}"'
     )
 

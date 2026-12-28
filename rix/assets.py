@@ -5,7 +5,7 @@ Set RIX_ASSETS to a folder that already contains the files to work fully offline
 """
 import os
 
-REPO_ID = os.environ.get("RIX_REPO", "PerfectWin/rix-model")
+REPO_ID = os.environ.get("RIX_REPO", "arkheox/rix-model")
 # RiX 2.3 (training run "v2.3d"), pinned to an exact commit so that a given version of the code always gives the same result.
 # RIX_REVISION=v0.8 (or v0.7) brings back an earlier model.
 REVISION = os.environ.get("RIX_REVISION", "da17396908f77b6315a0cdbff29644eff0a660e3")

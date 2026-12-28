@@ -31,7 +31,7 @@ EXTRA_ARGS="${EXTRA_ARGS:-}"
 mkdir -p "$OUT_DIR" "$DATA_V4" "$DATA_V3"
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-echo "=== [BOOT-V23B] RiX ${HF_SUBDIR} on PerfectWin/rix-dataset-v4 ==="
+echo "=== [BOOT-V23B] RiX ${HF_SUBDIR} on arkheox/rix-dataset-v4 ==="
 echo "POD_ID=${RUNPOD_POD_ID:-unknown} | MAX_RUNTIME_SEC=${MAX_RUNTIME_SEC} | STEPS=${STEPS} | POOL=${SHARDS_PER_POOL}/${ROTATE_EVERY}"
 date -u
 nvidia-smi || true
@@ -50,7 +50,7 @@ if tok and os.path.exists("/workspace/v23_out/run.log"):
     HfApi(token=tok).upload_file(
         path_or_fileobj="/workspace/v23_out/run.log",
         path_in_repo=f"{subdir}/run.log",
-        repo_id="PerfectWin/rix-model",
+        repo_id="arkheox/rix-model",
         repo_type="model",
     )
 PY
@@ -116,7 +116,7 @@ fi
 
 echo "=== [3/4] Training & Evaluation RiX ${HF_SUBDIR} (${STEPS} steps, lr=${LR}, w_fault=${W_FAULT}, real_fault_boost=${REAL_FAULT_BOOST}) ==="
 python3 -u training/train_v23_v4.py \
-  --hf-dataset PerfectWin/rix-dataset-v4 \
+  --hf-dataset arkheox/rix-dataset-v4 \
   --data-dir "$DATA_V4" \
   --v3-test-dir "$DATA_V3" \
   --out-dir "$OUT_DIR" \
@@ -139,7 +139,7 @@ python3 -u training/train_v23_v4.py \
   --shards-per-pool "$SHARDS_PER_POOL" \
   --rotate-every "$ROTATE_EVERY" \
   --val-max 120 \
-  --push-hf PerfectWin/rix-model \
+  --push-hf arkheox/rix-model \
   --hf-subdir "$HF_SUBDIR" \
   $EXTRA_ARGS
 

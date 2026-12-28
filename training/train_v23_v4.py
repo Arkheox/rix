@@ -1,4 +1,4 @@
-"""Entraînement RiX v2.3 sur Dataset v4 Global (`PerfectWin/rix-dataset-v4`).
+"""Entraînement RiX v2.3 sur Dataset v4 Global (`arkheox/rix-dataset-v4`).
 
 Points clés :
 1. Warm-start propre depuis `v2.2-proof/best_fp16.pt` avec greffe `UnitEmbedHead` (`v2.3`, `detach_trunk=True`).
@@ -12,7 +12,7 @@ Points clés :
    - Banc de test gelé `v3_mini` (BRGM Calvados 014 réel + GMNA réel + 6 États USGS) + 6 continents v4,
    - Benchmark quantitatif `UnitEmbedHead` vs couleur Lab brute sur paires de polygones dégradés,
    - Planche visuelle `v23_visual_check.png` (vrai scan / GT / prédiction polygones / prédiction failles).
-5. Upload propre vers `PerfectWin/rix-model` sous `v2.3/` (ne touche jamais `best_fp16.pt` racine ni `v2.2-proof/`).
+5. Upload propre vers `arkheox/rix-model` sous `v2.3/` (ne touche jamais `best_fp16.pt` racine ni `v2.2-proof/`).
 """
 
 import argparse
@@ -373,11 +373,11 @@ def save_v23_visual_check(model, test_rows, out_path: Path, device, fthr=0.15):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hf-dataset", default="PerfectWin/rix-dataset-v4")
+    ap.add_argument("--hf-dataset", default="arkheox/rix-dataset-v4")
     ap.add_argument("--data-dir", default="/tmp/v4_data")
     ap.add_argument("--v3-test-dir", default="")
     ap.add_argument("--out-dir", default="/tmp/v23_out")
-    ap.add_argument("--init-ckpt-repo", default="PerfectWin/rix-model")
+    ap.add_argument("--init-ckpt-repo", default="arkheox/rix-model")
     ap.add_argument("--init-ckpt-file", default="v2.2-proof/best_fp16.pt")
     ap.add_argument("--steps", type=int, default=8000)
     ap.add_argument("--eval-every", type=int, default=1000)
@@ -401,7 +401,7 @@ def main():
     ap.add_argument("--val-max", type=int, default=120)
     ap.add_argument("--max-train-shards", type=int, default=0, help="Optional cap on train shards (0 = all shards)")
     ap.add_argument("--skip-final-test", action="store_true", help="Skip final exam (benchmark runs only)")
-    ap.add_argument("--push-hf", default="PerfectWin/rix-model")
+    ap.add_argument("--push-hf", default="arkheox/rix-model")
     ap.add_argument("--hf-subdir", default="v2.3d")
     ap.add_argument("--smoke-test", action="store_true")
     args = ap.parse_args()

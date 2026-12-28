@@ -15,7 +15,7 @@ Total cible : ~62 000 tuiles (~x9.5–x10 du v1), 6 continents, 10 régimes de d
 
 Usage :
     python dataset/build_v4_global.py --smoke-test
-    python dataset/build_v4_global.py --out-dir /workspace/v4_global --v3-dir /workspace/v3_mini --workers 16 --push-hf PerfectWin/rix-dataset-v4
+    python dataset/build_v4_global.py --out-dir /workspace/v4_global --v3-dir /workspace/v3_mini --workers 16 --push-hf arkheox/rix-dataset-v4
 """
 
 import argparse

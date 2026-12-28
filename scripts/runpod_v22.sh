@@ -4,7 +4,7 @@
 #   1. RunPod Secrets (HF_TOKEN, RP_API_KEY, KAGGLE_KEY)
 #   2. trap terminate_self EXIT INT TERM (upload logs + podTerminate 4 essais + runpodctl)
 #   3. Watchdog indépendant (MAX_RUNTIME_SEC=3600s par défaut)
-#   4. Écrit UNIQUEMENT dans PerfectWin/rix-model/v2.2-proof/ (jamais best_fp16.pt racine, 0 octet R2).
+#   4. Écrit UNIQUEMENT dans arkheox/rix-model/v2.2-proof/ (jamais best_fp16.pt racine, 0 octet R2).
 set -euo pipefail
 
 export PYTHONUNBUFFERED=1
@@ -34,7 +34,7 @@ if not token or token.startswith("{{"):
 try:
     from huggingface_hub import HfApi
     api = HfApi(token=token)
-    repo_id = "PerfectWin/rix-model"
+    repo_id = "arkheox/rix-model"
     subdir = "v2.2-proof"
     log_p = Path("/workspace/run.log")
     if log_p.exists() and log_p.stat().st_size > 0:
@@ -186,7 +186,7 @@ python3 -u training/run_gpu_proof_v21.py \
   --lr 1.2e-4 \
   --real-fault-boost 2.5 \
   --fault-pos-weight 12.0 \
-  --push-hf PerfectWin/rix-model \
+  --push-hf arkheox/rix-model \
   --hf-subdir v2.2-proof
 
 kill "$HEARTBEAT_PID" "$WATCHDOG_PID" 2>/dev/null || true

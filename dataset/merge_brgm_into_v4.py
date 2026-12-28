@@ -1,5 +1,5 @@
 """Fusionne les nouveaux vrais scans BRGM (`PerfectWin/georas2vec-real-brgm`) dans
-le dataset principal `PerfectWin/rix-dataset-v4` (0 doublon, 0 fuite vers 014/050),
+le dataset principal `arkheox/rix-dataset-v4` (0 doublon, 0 fuite vers 014/050),
 met à jour `index.csv` + `qc_report_v4.json` + planche visuelle QC, puis supprime
 le dépôt temporaire de staging une fois l'intégrité vérifiée.
 """
@@ -53,7 +53,7 @@ def _save_visual_qc(samples: list, out_path: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--v4-repo", default="PerfectWin/rix-dataset-v4")
+    ap.add_argument("--v4-repo", default="arkheox/rix-dataset-v4")
     ap.add_argument("--staging-repo", default="PerfectWin/georas2vec-real-brgm")
     ap.add_argument("--work-dir", default="/tmp/merge_brgm_v4")
     ap.add_argument("--delete-staging", action="store_true")
