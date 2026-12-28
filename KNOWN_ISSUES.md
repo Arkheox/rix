@@ -18,6 +18,9 @@
 The unit-name scores in the README come from an earlier segmentation network. They must be measured again with RiX 2.3,
 on real maps.
 
+A first, provisional measurement with RiX 2.3 exists, on one map only: see `docs/EXPERIMENTS_V2.md`, section 20. It must be
+redone on several maps.
+
 ### 3. Small units on detailed sheets
 
 Only 38 % of the small units are found on the French 1:50 000 test sheets.

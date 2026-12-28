@@ -675,3 +675,21 @@ Nom public : cette version s'appelle **RiX 2.3** ; la lettre `d` désigne l'essa
 |  | **v2.3d** | **90.4 %** | **76.6 %** | **92.8 %** | **0.95** | 0.108 |
 
 GMNA, F1 au niveau du trait (squelettes, tolérance 2 px) : `v0.8` 0,70, `v2.2` 0,69, `v2.3d` 0,74.
+
+---
+
+## 20. Noms des unités avec `RiX 2.3` : première mesure, provisoire (notée le 28 décembre 2026)
+
+> **À refaire.** Une seule carte, et un cas plutôt favorable. Ne pas citer ces chiffres comme un résultat général.
+
+| Mesure | `RiX 2.3` |
+|---|---:|
+| Surface qui reçoit le bon nom | 59 % |
+| Noms écrits qui sont justes (en nombre de polygones) | 72 % |
+
+- **Carte** : une carte américaine très chargée, jamais vue à l'entraînement.
+- **Cas favorable** : les couleurs de la légende ont été mesurées sur le scan lui-même, pas lues sur une légende imprimée.
+- **Cause d'erreur repérée** : un code mal lu sur un polygone est recopié sur les autres polygones de la même couleur. Ici, `Q` a été mal lu et plusieurs polygones jaunes ont pris ce mauvais nom, alors que la légende donne une autre couleur pour le code lu.
+- **Correction à essayer, sans réentraînement** : avant de recopier un nom, vérifier que la couleur du polygone correspond à celle de la légende.
+
+À compléter : nom de la carte, script et réglages utilisés, sous-version exacte du modèle, date du calcul. À refaire ensuite sur plusieurs cartes, avec une vraie légende imprimée.
