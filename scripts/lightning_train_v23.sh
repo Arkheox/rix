@@ -23,7 +23,7 @@ pip install -q --no-cache-dir \
 
 echo "=== [2/4] Clone du dépôt (branche dev) ==="
 rm -rf /tmp/rix
-git clone --depth 1 -b dev https://github.com/PerfectWin7777/rix.git /tmp/rix
+git clone --depth 1 -b dev https://github.com/Arkheox/rix.git /tmp/rix
 cd /tmp/rix
 
 echo "=== [3/4] Téléchargement du banc de test gelé v3_mini (367 tuiles) ==="

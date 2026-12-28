@@ -170,7 +170,7 @@ neighbouring polygons with the same code run over the whole map at once.
 ## Quick start
 
 ```bash
-git clone https://github.com/PerfectWin7777/rix.git
+git clone https://github.com/Arkheox/rix.git
 cd rix
 pip install -r requirements.txt
 python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg            # add --lang fr for French names
@@ -307,7 +307,7 @@ recorded in [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) (0.x) and [`docs/EXPERI
   title  = {RiX: from scanned geological maps to vector units, faults and names},
   author = {Winter Tony},
   year   = {2026},
-  url    = {https://github.com/PerfectWin7777/rix}
+  url    = {https://github.com/Arkheox/rix}
 }
 ```
 

@@ -197,11 +197,11 @@ def main():
                 env=env, log_fh=log_fh,
             )
 
-            log("\n=== [2/3] Cloning PerfectWin7777/rix (branch dev) ===")
+            log("\n=== [2/3] Cloning Arkheox/rix (branch dev) ===")
             if REPO_DIR.exists():
                 run_cmd(["rm", "-rf", str(REPO_DIR)], env=env, log_fh=log_fh)
             run_cmd(
-                ["git", "clone", "--depth", "1", "-b", "dev", "https://github.com/PerfectWin7777/rix.git", str(REPO_DIR)],
+                ["git", "clone", "--depth", "1", "-b", "dev", "https://github.com/Arkheox/rix.git", str(REPO_DIR)],
                 env=env, log_fh=log_fh,
             )
 
