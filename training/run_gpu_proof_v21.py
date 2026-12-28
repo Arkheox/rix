@@ -9,7 +9,7 @@ Phases :
      `freeze_bn=True` à `unfreeze_step=3150`, perte `RixLossV2` avec `w_cldice=0.35`).
   C. Rechargement du meilleur `best_fp16.pt` via `pipeline.load_model()` et duel final tête-à-tête
      `v2.1 vs v0.8` sur exactement les mêmes 367 tuiles test + 2 stress tests.
-  D. Upload automatique des résultats sous `PerfectWin/rix-model/v2.1-proof/`
+  D. Upload automatique des résultats sous `arkheox/rix-model/v2.1-proof/`
      (NE TOUCHE JAMAIS au `best_fp16.pt` racine).
 
 Usage :
@@ -547,7 +547,7 @@ def main():
     ap.add_argument("--real-fault-boost", type=float, default=1.0, help="Multiplicateur de perte failles sur scans réels BRGM-50k (ex. 2.5 pour v2.2).")
     ap.add_argument("--fault-pos-weight", type=float, default=10.0, help="Poids pos_weight BCE sur les pixels de faille (ex. 12.0 pour v2.2).")
     ap.add_argument("--seed", type=int, default=2026)
-    ap.add_argument("--push-hf", default="PerfectWin/rix-model")
+    ap.add_argument("--push-hf", default="arkheox/rix-model")
     ap.add_argument("--hf-subdir", default="v2.1-proof")
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--smoke-test", action="store_true")
@@ -673,7 +673,7 @@ def main():
             from huggingface_hub import hf_hub_download
 
             ckpt_path = hf_hub_download(
-                "PerfectWin/rix-model",
+                "arkheox/rix-model",
                 "best_fp16.pt",
                 token=os.environ.get("HF_TOKEN") or None,
             )

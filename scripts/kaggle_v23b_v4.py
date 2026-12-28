@@ -1,11 +1,11 @@
-"""Autonomous Kaggle T4 kernel for RiX v2.3b on PerfectWin/rix-dataset-v4.
+"""Autonomous Kaggle T4 kernel for RiX v2.3b on arkheox/rix-dataset-v4.
 
 Settings:
-- Warm-start from PerfectWin/rix-model -> v2.2-proof/best_fp16.pt (--no-unit-embed)
+- Warm-start from arkheox/rix-model -> v2.2-proof/best_fp16.pt (--no-unit-embed)
 - 12,000 steps, 12 shards/pool, rotate every 480 steps (100% of 296 train shards)
-- Validation & periodic HF checkpoint sync every 2,000 steps -> PerfectWin/rix-model/v2.3b/
+- Validation & periodic HF checkpoint sync every 2,000 steps -> arkheox/rix-model/v2.3b/
 - Frozen 367-tile exam from tonywinter/rix-exam-v3 (test-00000.parquet)
-- Live run.log upload to PerfectWin/rix-model/v2.3b/run.log at boot and every 3 min
+- Live run.log upload to arkheox/rix-model/v2.3b/run.log at boot and every 3 min
 """
 
 import os
@@ -50,7 +50,7 @@ def _upload_log(tok: str, hf_subdir: str):
         HfApi(token=tok).upload_file(
             path_or_fileobj=str(LOG_PATH),
             path_in_repo=f"{hf_subdir}/run.log",
-            repo_id="PerfectWin/rix-model",
+            repo_id="arkheox/rix-model",
             repo_type="model",
         )
     except Exception:
@@ -93,7 +93,7 @@ def _check_disk(path: Path, min_gb: float = MIN_FREE_GB) -> float:
     free_gb = shutil.disk_usage(str(path)).free / (1024 ** 3)
     if free_gb < min_gb:
         raise RuntimeError(
-            f"FATAL: Only {free_gb:.1f} GB free in {path} (< {min_gb:.0f} GB required for PerfectWin/rix-dataset-v4)!"
+            f"FATAL: Only {free_gb:.1f} GB free in {path} (< {min_gb:.0f} GB required for arkheox/rix-dataset-v4)!"
         )
     return free_gb
 
@@ -146,7 +146,7 @@ def main():
             log_fh.flush()
 
         try:
-            log(f"=== [BOOT] RiX {hf_subdir} Training on PerfectWin/rix-dataset-v4 (Kaggle T4) ===")
+            log(f"=== [BOOT] RiX {hf_subdir} Training on arkheox/rix-dataset-v4 (Kaggle T4) ===")
             run_cmd(["date", "-u"], log_fh=log_fh, check=False)
 
             # 1. Fail-fast startup checks
@@ -176,7 +176,7 @@ def main():
 
             # Upload boot log immediately and start background periodic log sync (every 3 min)
             _upload_log(tok, hf_subdir)
-            log(f"[HF-LOG] Boot run.log uploaded to PerfectWin/rix-model/{hf_subdir}/run.log")
+            log(f"[HF-LOG] Boot run.log uploaded to arkheox/rix-model/{hf_subdir}/run.log")
 
             def _log_sync_loop():
                 while not stop_sync.wait(180.0):
@@ -208,10 +208,10 @@ def main():
             log(f"\n=== [3/3] Training {hf_subdir} ({steps} steps, pool={shards_per_pool}/{rotate_every}, eval={eval_every}, --no-unit-embed) ===")
             cmd = [
                 sys.executable, "-u", "training/train_v23_v4.py",
-                "--hf-dataset", "PerfectWin/rix-dataset-v4",
+                "--hf-dataset", "arkheox/rix-dataset-v4",
                 "--data-dir", str(DATA_DIR),
                 "--out-dir", str(WORK_DIR),
-                "--init-ckpt-repo", "PerfectWin/rix-model",
+                "--init-ckpt-repo", "arkheox/rix-model",
                 "--init-ckpt-file", "v2.2-proof/best_fp16.pt",
                 "--steps", steps,
                 "--eval-every", eval_every,
@@ -226,7 +226,7 @@ def main():
                 "--rotate-every", rotate_every,
                 "--val-max", "120",
                 "--v3-test-dir", str(v3_test_dir),
-                "--push-hf", "PerfectWin/rix-model",
+                "--push-hf", "arkheox/rix-model",
                 "--hf-subdir", hf_subdir,
             ]
 

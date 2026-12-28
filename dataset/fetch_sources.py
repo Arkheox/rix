@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST = Path(__file__).with_name("sources.json")
-ARCHIVE = "PerfectWin/rix-sources"
+ARCHIVE = "arkheox/rix-sources"
 
 
 def token():

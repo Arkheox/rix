@@ -3,7 +3,7 @@
 100 % public / sans aucun secret requis à l'intérieur de Kaggle :
   - Clone https://github.com/PerfectWin7777/rix.git (PUBLIC)
   - Génère le Mini-Dataset v3 (3 398 tuiles) dans /tmp/rix_v3_mini
-  - Télécharge v0.8 best_fp16.pt depuis PerfectWin/rix-model (PUBLIC)
+  - Télécharge v0.8 best_fp16.pt depuis arkheox/rix-model (PUBLIC)
   - Lance le duel complet v0.8 vs v2.1 (warm-start, AMP FP16, EMA, 4 500 pas, 367 tuiles test + 120 stress)
   - Ne garde dans /kaggle/working/ que les livrables légers :
     best_fp16.pt, comparison_v08_vs_v21.csv, v08_test_metrics.csv,

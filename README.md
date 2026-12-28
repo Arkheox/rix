@@ -11,8 +11,8 @@
 **Raster in, GeoPackage out** (QGIS / ArcGIS): polygons of geological units, fault lines, and unit names read
 **only from the map itself and its legend**.
 
-[![Model](https://img.shields.io/badge/🤗%20Model-rix--model-yellow)](https://huggingface.co/PerfectWin/rix-model)
-[![Dataset](https://img.shields.io/badge/🤗%20Dataset-rix--dataset--v4-yellow)](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4)
+[![Model](https://img.shields.io/badge/🤗%20Model-rix--model-yellow)](https://huggingface.co/arkheox/rix-model)
+[![Dataset](https://img.shields.io/badge/🤗%20Dataset-rix--dataset--v4-yellow)](https://huggingface.co/datasets/arkheox/rix-dataset-v4)
 ![QGIS](https://img.shields.io/badge/QGIS-3.34%2B-green)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Version](https://img.shields.io/badge/version-2.3-informational)
@@ -190,7 +190,7 @@ python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg --legend-box 12
   `lithologie`, and either the pixel box of the legend swatch (`x0,y0,x1,y1`, recommended) or its colour
   (`couleur_hex`). See [`examples/legende_exemple.csv`](examples/legende_exemple.csv).
 - The model files (≈ 100 MB) are downloaded once from
-  [Hugging Face](https://huggingface.co/PerfectWin/rix-model). To work offline, put them in a folder and
+  [Hugging Face](https://huggingface.co/arkheox/rix-model). To work offline, put them in a folder and
   pass `--assets that_folder`.
 - `tests/qgis_check.py out.gpkg render.png` checks a GeoPackage with PyQGIS: layers, styles, geometry validity,
   overlaps and rendering.
@@ -201,7 +201,7 @@ A 2048 × 2048 px map takes about 3 minutes on a 4-core CPU.
 
 ![World map of the 54,572 tiles of the dataset, real and synthetic, with tiles per source, tiles per split and polygon sizes](docs/img/dataset_world.png)
 
-[PerfectWin/rix-dataset-v4](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4) contains 54 572 tiles of
+[arkheox/rix-dataset-v4](https://huggingface.co/datasets/arkheox/rix-dataset-v4) contains 54 572 tiles of
 512 × 512 px. Each tile has pixel-exact unit instances and faults. Two kinds of tiles are mixed:
 
 - 17 450 real tiles, from BRGM 1:50 000 sheets and the USGS *Geologic Map of North America* (3 700 of them are

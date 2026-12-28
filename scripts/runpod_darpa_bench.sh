@@ -31,7 +31,7 @@ if tok and os.path.exists("/workspace/darpa_out/run.log"):
     HfApi(token=tok).upload_file(
         path_or_fileobj="/workspace/darpa_out/run.log",
         path_in_repo="darpa-benchmark/run.log",
-        repo_id="PerfectWin/rix-model",
+        repo_id="arkheox/rix-model",
         repo_type="model",
     )
 PY
@@ -92,8 +92,8 @@ from huggingface_hub import hf_hub_download
 
 tok = os.environ["HF_TOKEN"]
 ck_dir = Path("/workspace/ckpts")
-p08 = hf_hub_download("PerfectWin/rix-model", "best_fp16.pt", token=tok, local_dir=str(ck_dir / "v08"))
-p22 = hf_hub_download("PerfectWin/rix-model", "v2.2-proof/best_fp16.pt", token=tok, local_dir=str(ck_dir / "v22"))
+p08 = hf_hub_download("arkheox/rix-model", "best_fp16.pt", token=tok, local_dir=str(ck_dir / "v08"))
+p22 = hf_hub_download("arkheox/rix-model", "v2.2-proof/best_fp16.pt", token=tok, local_dir=str(ck_dir / "v22"))
 print(f"[HF] v0.8={p08} ({os.path.getsize(p08)/1e6:.1f} MB)")
 print(f"[HF] v2.2={p22} ({os.path.getsize(p22)/1e6:.1f} MB)")
 
@@ -160,7 +160,7 @@ for p in sorted(out.glob("*")):
         api.upload_file(
             path_or_fileobj=str(p),
             path_in_repo=f"darpa-benchmark/{p.name}",
-            repo_id="PerfectWin/rix-model",
+            repo_id="arkheox/rix-model",
             repo_type="model",
         )
         print(f"[HF] Uploaded darpa-benchmark/{p.name} ({p.stat().st_size/1e3:.1f} KB)")
