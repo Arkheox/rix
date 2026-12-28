@@ -15,7 +15,7 @@
 [![Dataset](https://img.shields.io/badge/🤗%20Dataset-rix--dataset--v4-yellow)](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4)
 ![QGIS](https://img.shields.io/badge/QGIS-3.34%2B-green)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![Version](https://img.shields.io/badge/version-2.3d-informational)
+![Version](https://img.shields.io/badge/version-2.3-informational)
 [![License](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
 
 </div>
@@ -70,38 +70,23 @@ regions.
 
 ### Polygons and faults
 
-Complete tool, default settings, the three versions on the same tiles:
+Complete tool with its default settings:
 
-| test | version | large units | small units | correct area | fault F1 | ARAND (lower is better) |
-|---|---|---|---|---|---|---|
-| BRGM 1:50 000 sheets, France (80 real tiles) | v0.8 | 76.2 % | 33.1 % | 87.9 % | 0.43 | 0.122 |
-|  | v2.2 | 77.2 % | 31.9 % | 88.6 % | 0.59 | 0.125 |
-|  | **v2.3d** | **83.3 %** | **37.7 %** | **91.8 %** | **0.68** | **0.098** |
-| USGS Geologic Map of North America (78 real tiles) | v0.8 | 93.4 % | **78.7 %** | **98.2 %** | **0.78** | **0.052** |
-|  | v2.2 | 92.3 % | 76.1 % | 97.5 % | 0.52 | 0.059 |
-|  | **v2.3d** | **94.1 %** | 77.7 % | 97.6 % | 0.75 | 0.063 |
-| synthetic scans, 5 continents (60 tiles) | v0.8 | 85.5 % | 67.3 % | 89.9 % | 0.89 | 0.124 |
-|  | v2.2 | 86.3 % | 68.4 % | 91.7 % | 0.60 | **0.085** |
-|  | **v2.3d** | **90.4 %** | **76.6 %** | **92.8 %** | **0.95** | 0.108 |
+| test | large units found | small units found | correct area | fault F1 |
+|---|---|---|---|---|
+| real scans, USGS *Geologic Map of North America* (78 tiles) | 94.1 % | 77.7 % | 97.6 % | 0.75 |
+| real scans, BRGM 1:50 000 sheets, France (80 tiles) | 83.3 % | 37.7 % | 91.8 % | 0.68 |
+| synthetic scans, 5 continents (60 tiles) | 90.4 % | 76.6 % | 92.8 % | 0.95 |
 
-<sub>A unit is recovered when a predicted polygon matches it with IoU ≥ 0.5; small = &lt; 1000 px. Correct area: share
-of the map lying in a recovered unit. Fault F1: per pixel, 2 px tolerance (1 = perfect). The GMNA rows of
-earlier reports used thickened fault references for 30 tiles; clean references are used here. Every run, including the
-failed ones: [`docs/EXPERIMENTS_V2.md`](docs/EXPERIMENTS_V2.md) and, up to v0.8,
-[`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).</sub>
-
-![Version comparison](docs/img/results_test_scores.png)
-
-**In short.** On the detailed French sheets v2.3d is ahead on every measure, and faults improve most (F1 0.43 → 0.68). On
-the American scans it is level with v0.8: slightly better on large units, slightly lower on small units, area and
-faults. On synthetic maps it finds clearly more small units (67 → 77 %).
+<sub>A unit is found when a predicted polygon matches it with IoU ≥ 0.5; small = &lt; 1000 px. Correct area: share of the
+map lying in a unit that was found. Fault F1: per pixel, 2 px tolerance (1 = perfect).</sub>
 
 ![Five continents](docs/img/results_continents.png)
 
 <sub>The training data cover six continents. The test set covers five: no South American region was set aside for
 it.</sub>
 
-### What is new in v2
+### What makes it work
 
 - **Reading the map as it was printed.** A detailed sheet prints the geology over a full topographic map: contour lines,
   roads, villages, place names. A *layer separator* first recovers the colour plate, as if no ink had been printed,
@@ -111,7 +96,7 @@ it.</sub>
   neighbours (Weber contrast in CIE-Lab) and checks whether an ink line stands between them.
 - **A dedicated fault head.** It looks along long, narrow strips, the shape of a fault, and is trained to keep the
   traces continuous.
-- **Eight times more training maps.** 54 572 tiles instead of 6 600, thanks to the
+- **A large and varied training set.** 54 572 tiles from six continents, thanks to the
   [synthetic map generator](#synthetic-map-generator-near-real-scanned-maps).
 
 ![Layer separation on a BRGM sheet](docs/img/layers_brgm.png)
@@ -122,8 +107,8 @@ with the contacts; it calls the rest of the black ink "text", roads included. Sc
 ### Names
 
 End to end on a held-out 6144 × 6144 px region of the USGS *Geologic Map of North America*
-(polygons and names both predicted). **The tables of this section were measured with the v0.7 segmentation
-network and have not been measured again with v2.3d**:
+(polygons and names both predicted). **The tables of this section were measured with an earlier
+segmentation network and have not been measured again with the current one**:
 
 | | area named | names correct | area correctly named |
 |---|---|---|---|
@@ -207,7 +192,6 @@ python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg --legend-box 12
 - The model files (≈ 100 MB) are downloaded once from
   [Hugging Face](https://huggingface.co/PerfectWin/rix-model). To work offline, put them in a folder and
   pass `--assets that_folder`.
-- An earlier model can be brought back with `RIX_REVISION=v0.8` (or `v0.7`).
 - `tests/qgis_check.py out.gpkg render.png` checks a GeoPackage with PyQGIS: layers, styles, geometry validity,
   overlaps and rendering.
 
@@ -225,7 +209,7 @@ A 2048 × 2048 px map takes about 3 minutes on a 4-core CPU.
 - 37 122 synthetic tiles: vector maps rendered as realistic printed-and-scanned geological maps by the generator
   described below.
 
-It is split by geographic area into train (50 950), validation (1 770) and test (1 852). RiX v2.3d was trained on it.
+It is split by geographic area into train (50 950), validation (1 770) and test (1 852). RiX was trained on it.
 
 The code that builds the tiles is in [`dataset/`](dataset/).
 
@@ -260,7 +244,7 @@ tuned on two other departments; an earlier, separate Calvados batch had revealed
 | classifier on deep features (50 % = cannot tell) | 50 % | **98 %** | 100 % |
 
 **Not identical yet**: a classifier trained for this task still recognises the synthetic tiles, mostly from the
-content of the topographic base. RiX v2.3d was trained on these maps together with real scans; how much each part
+content of the topographic base. RiX was trained on these maps together with real scans; how much each part
 brings has not been measured separately.
 
 ```python
@@ -306,6 +290,15 @@ and limits: [`docs/SYNTHETIC_GENERATOR.md`](docs/SYNTHETIC_GENERATOR.md) (in Fre
 - **Detailed maps with a topographic background** (e.g. BRGM 1:50 000): small units are still often missed, 38 % are
   recovered on the French test sheets. Two neighbouring units printed in almost the same colour can be merged.
 - **Large plain units** can be cut in two by a road or a river (see Colorado and Australia in the figure above).
+
+Known problems and what remains to be done: [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md).
+
+## Versions
+
+The current version is **RiX 2.3**. Earlier numbers (0.2 to 0.8, 2.1, 2.2) were development steps, now replaced. There is no
+version 1: the number went from 0.8 to 2.1 when the network was redesigned. Every step, including the failed ones, is
+recorded in [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md) (0.x) and [`docs/EXPERIMENTS_V2.md`](docs/EXPERIMENTS_V2.md)
+(2.x, in French).
 
 ## Citation
 

@@ -656,7 +656,9 @@ Les tuiles `GMNA` du régime `real_gmna` (30 test, 30 validation, 220 entraînem
 - les F1 failles « GMNA » de l'examen gelé et du test V4 des sections 1 à 18 sont faux, par exemple 0,90 pour `v2.2` ; sur les 78 tuiles propres du test, `v2.2` obtient 0,52 ;
 - `v2.x` a appris en partie sur ces traits épais.
 
-À faire avant un prochain entraînement : retirer ces 280 doublons du dataset.
+À faire avant un prochain entraînement : retirer ces 280 doublons du dataset (voir [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md)).
+
+Nom public : cette version s'appelle **RiX 2.3** ; la lettre `d` désigne l'essai d'entraînement (a, b, c et e ont été écartés).
 
 ### 19.3 Comparaison des versions (références propres)
 
