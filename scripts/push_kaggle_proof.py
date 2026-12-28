@@ -1,4 +1,4 @@
-"""Lanceur & récupérateur REST API Kaggle pour la preuve GPU GeoRas2Vec v2.1 vs v0.8.
+"""Lanceur & récupérateur REST API Kaggle pour la preuve GPU RiX v2.1 vs v0.8.
 
 Sécurité :
   - Lit `KAGGLE_KEY` depuis l'environnement sans JAMAIS l'afficher.
@@ -29,7 +29,7 @@ def get_auth():
     if not key:
         raise SystemExit("KAGGLE_KEY missing from environment.")
     user = os.environ.get("KAGGLE_USERNAME") or os.environ.get("KAGGLE_USER_NAME") or DEFAULT_USER
-    return user, {"Authorization": f"Bearer {key}", "User-Agent": "georas2vec/1.0"}
+    return user, {"Authorization": f"Bearer {key}", "User-Agent": "rix/1.0"}
 
 
 def api_request(method, url, headers, payload=None):
@@ -60,6 +60,7 @@ def cmd_push():
         "enableGpu": True,
         "enableInternet": True,
         "dockerImagePinningType": "latest",
+        "datasetDataSources": [f"{user}/rix-exam-v3"],
     }
     status, body = api_request("POST", f"{BASE_URL}/kernels/push", headers, payload)
     print(f"HTTP {status}")

@@ -1,6 +1,6 @@
-# Audit Technique Complet — GeoRas2Vec (v0.8)
+# Audit Technique Complet — RiX (v0.8)
 
-Ce dossier regroupe l'audit technique complet du dépôt `PerfectWin7777/georas2vec`, l'évaluation du dataset et de l'architecture, les simulations de scénarios, ainsi que la feuille de route et le plan d'entraînement vers une v2.0 autonome.
+Ce dossier regroupe l'audit technique complet du dépôt `PerfectWin7777/rix`, l'évaluation du dataset et de l'architecture, les simulations de scénarios, ainsi que la feuille de route et le plan d'entraînement vers une v2.0 autonome.
 
 ## Sommaire des rapports
 

@@ -13,7 +13,7 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "georas2vec"))
+sys.path.insert(0, os.path.join(ROOT, "rix"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 
@@ -37,7 +37,7 @@ def _extract_pure_func(rel, name):
 class TestSyntaxAndStructure(unittest.TestCase):
     def test_all_python_files_compile(self):
         files = sorted(
-            glob.glob(os.path.join(ROOT, "georas2vec", "*.py"))
+            glob.glob(os.path.join(ROOT, "rix", "*.py"))
             + glob.glob(os.path.join(ROOT, "dataset", "*.py"))
             + glob.glob(os.path.join(ROOT, "scripts", "*.py"))
             + glob.glob(os.path.join(ROOT, "tests", "*.py"))
@@ -49,7 +49,7 @@ class TestSyntaxAndStructure(unittest.TestCase):
             py_compile.compile(f, doraise=True)
 
     def test_no_square_image_assumption_in_naming_or_leader(self):
-        for rel in ("georas2vec/naming_model.py", "georas2vec/leader.py"):
+        for rel in ("rix/naming_model.py", "rix/leader.py"):
             src = _read(rel)
             self.assertNotIn("N = inst.shape[0]", src, f"{rel} still assumes square image N = inst.shape[0]")
             self.assertIn("H, W = inst.shape", src, f"{rel} should unpack H, W = inst.shape")
@@ -65,12 +65,13 @@ class TestSyntaxAndStructure(unittest.TestCase):
         src = _read("dataset/build_tiles.py")
         self.assertNotIn("np.roll(land", src)
         self.assertNotIn("ndi.distance_transform_edt(inst > 0)", src)
-        self.assertIn("ndi.distance_transform_edt((inst > 0) & ~bd)", src)
-        synth_src = src[src.index("def synth_tile"):]
+        # la distance qui place les notations exclut les limites entre unités, pas seulement la mer
+        self.assertIn("cv2.distanceTransform(((lab > 0) & ~bd)", _read("dataset/map_renderer.py"))
+        synth_src = src[src.index("def tile_from_window"):]
         self.assertLess(synth_src.index("Uf = generalize(U_ds, 1)"), synth_src.index("render_map(src, U,"))
 
     def test_swatch_match_no_import_thread_side_effect(self):
-        tree = ast.parse(_read("georas2vec/swatch_match.py"))
+        tree = ast.parse(_read("rix/swatch_match.py"))
         for node in tree.body:
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
                 call_src = ast.unparse(node) if hasattr(ast, "unparse") else ""
@@ -80,7 +81,7 @@ class TestSyntaxAndStructure(unittest.TestCase):
         self.assertIn("pillow", _read("requirements.txt").lower())
 
     def test_pipeline_phase0_features_present(self):
-        src = _read("georas2vec/pipeline.py")
+        src = _read("rix/pipeline.py")
         for marker in (
             "def _run_batch(",
             "def calibrate_legend_feats(",
@@ -98,7 +99,7 @@ class TestSyntaxAndStructure(unittest.TestCase):
             self.assertIn(marker, src, f"Missing Phase 0 feature marker: {marker}")
 
     def test_block_starts_invariants(self):
-        block_starts = _extract_pure_func("georas2vec/pipeline.py", "_block_starts")
+        block_starts = _extract_pure_func("rix/pipeline.py", "_block_starts")
         for total, size, ov in (
             (512, 2048, 256),
             (2048, 2048, 256),
@@ -117,7 +118,7 @@ class TestSyntaxAndStructure(unittest.TestCase):
                 self.assertGreaterEqual((a + size) - b, ov, f"Overlap < {ov} for {(total, size, ov)}: {pts}")
 
     def test_naming_regex_accepts_international_codes(self):
-        src = _read("georas2vec/naming_model.py")
+        src = _read("rix/naming_model.py")
         m = re.search(r'raw = re\.sub\(r"([^"]+)", "", txt\)', src)
         self.assertIsNotNone(m)
         pat = m.group(1)
@@ -188,7 +189,7 @@ class TestRuntimeWhenDepsAvailable(unittest.TestCase):
             self.skipTest("numpy/pandas/scipy/skimage not installed in this environment")
 
         # Execute the pure-numpy helpers extracted from pipeline.py (avoids requiring torch/rasterio in lightweight CI)
-        tree = ast.parse(_read("georas2vec/pipeline.py"))
+        tree = ast.parse(_read("rix/pipeline.py"))
         needed = {"calibrate_legend_feats", "resplit_conflicting_polygons", "_collect_seam_merges", "_merge_by_pairs"}
         ns = {"np": np, "pd": pd, "ndi": ndi, "sk_rgb2lab": sk_rgb2lab, "MWS_MIN": 20}
         for node in tree.body:

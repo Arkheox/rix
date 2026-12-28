@@ -1,4 +1,4 @@
-# GeoRas2Vec — experiment log: generalising to detailed maps with a topographic background
+# RiX — experiment log: generalising to detailed maps with a topographic background
 
 This document records **every training run and diagnostic** carried out after v0.7, while trying to make one model
 work on two kinds of scanned geological maps:
@@ -138,7 +138,7 @@ a region of another colour, does it look like the other roads of this sheet?*
 ### 5.1 Idea
 
 A printed map is a stack of layers: colour plate (units and patterns), black linework (contacts, faults),
-topographic base, text. GeoRas2Vec v0.8 first **separates the layers**, then segment:
+topographic base, text. RiX v0.8 first **separates the layers**, then segment:
 
 - **(A) separator**: image → clean colour plate (the map as if no ink had been printed) + per-pixel ink class
   (none, contact, coastline, fault, text, other line, topographic background);
@@ -202,7 +202,7 @@ contact 0.56, coast 0.32, fault 0.63, text 0.48, other line 0.22, topographic 0.
 - **Released as v0.8 although it does not meet the frozen rule** (USGS large −1.5 > 0.5; BRGM small units
   63.4 → 42.7). Decision: one model that works on both kinds of maps is worth 1.5 points on clean overview maps,
   given the gain on maps with a topographic background (area 73.7 → 96.9 %, fault F1 0.44 → 0.78). v0.7 remains
-  available (`GEORAS2VEC_REVISION=v0.7`).
+  available (`RIX_REVISION=v0.7`).
 - **On real sheets the ink classes are only partly right** (figure below): the colour plate is clean, but many roads
   are labelled *fault*. The segmenter is not misled (its faults follow the real faults), because it also sees the
   image and the plate; the synthetic topographic background is still less varied than real base maps.
@@ -298,4 +298,4 @@ the real-world check.
 | ink / topo diagnostic | `GC_XFORM=erase|topo|clean|topo_clean training/eval/usgs_diag.py name=weights.pt` |
 | layered dataset | `training/build_layers.py 400` |
 | separator (CPU) | `training/train_separator.py` |
-| training runs | `training/kaggle/*.ipynb` (one notebook per run of § 3: `georas2vec-mix-test`, `-joint`, `-ft07`, `-seed`, `-film`, `-film2`; v0.8 = `georas2vec-layers`) |
+| training runs | `training/kaggle/` (`v0.8.ipynb` = Kaggle `georas2vec-layers`; `v0.8-plus.ipynb` = its refinement, Kaggle `georas2vec-refine`, not released); runs that were not adopted (§ 3) are in `training/kaggle/archive/`: `georas2vec-finetune`, `-full`, `-mix-test`, `-joint`, `-ft07`, `-seed`, `-film`, `-film2` |

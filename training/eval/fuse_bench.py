@@ -2,12 +2,12 @@
 # puis les éclats < min px sont rattachés au voisin. Validation (30 réelles + 30 synthétiques) + zones propres.
 import sys, os, io, glob, pickle, numpy as np, pandas as pd, pyarrow.parquet as pq, torch
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-sys.path[:0] = [os.path.join(_ROOT, "georas2vec"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
+sys.path[:0] = [os.path.join(_ROOT, "rix"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import pipeline as PL, seg_eval as SE
 torch.set_num_threads(3)
-model = PL.load_model(os.environ.get("GEORAS2VEC_WEIGHTS", "best_fp16.pt"))
+model = PL.load_model(os.environ.get("RIX_WEIGHTS", "best_fp16.pt"))
 
 
 def fuse(a, b, mn):
@@ -31,7 +31,7 @@ for z in ("north_0_4096", "north_4096_18432"):
     print(z, flush=True)
 cached = {os.path.basename(f).split("__", 1)[1][:-4]: f for f in glob.glob("../seg_cache/validation__*.npz")}
 T = []
-for f in sorted(glob.glob("data/georas2vec/validation-*.parquet")):
+for f in sorted(glob.glob("data/rix/validation-*.parquet")):
     T += [r for r in pq.read_table(f, columns=["id", "kind", "image"]).to_pylist() if r["id"] in cached]
 real = [r for r in T if r["kind"] == "real"][:30]; syn = [r for r in T if r["kind"] != "real"]
 syn = [syn[i] for i in np.linspace(0, len(syn) - 1, 30).astype(int)]

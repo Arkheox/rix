@@ -2,14 +2,14 @@
 #   python e2e_big.py <r0> <c0> <n_zones_cote> <sortie_dir>
 import sys, os, glob, pickle, re, time
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-sys.path[:0] = [os.path.join(_ROOT, "georas2vec"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
+sys.path[:0] = [os.path.join(_ROOT, "rix"), os.path.join(_ROOT, "dataset"), os.path.join(_ROOT, "training", "eval")]
 import numpy as np, pandas as pd, rasterio, easyocr
 from rasterio.windows import Window
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import pipeline as PL
 r0, c0, n, OUT = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
 os.makedirs(OUT, exist_ok=True)
-W = os.environ.get("GEORAS2VEC_RAW", "data/world_dataset/")
+W = os.environ.get("RIX_RAW", "data/world_dataset/")
 norm = lambda c: re.sub(r"[\*\?\s]", "", str(c))
 S = 2048 * n
 rgb = np.zeros((S, S, 3), np.uint8); tcode = np.full((S, S), -1, np.int32); codes = {}
@@ -27,7 +27,7 @@ z = pickle.load(open(f"bench_cache/north_{r0}_{c0}.pkl", "rb"))
 local = LEG.reindex(z["legend"].index).copy(); local["feat"] = z["legend"].feat.values
 for c in ("nom", "age", "lithologie", "couleur_hex"):
     local[c] = local[c].fillna(local.index.to_series() if c == "nom" else "")
-model = PL.load_model(os.environ.get("GEORAS2VEC_WEIGHTS", "best_fp16.pt"))
+model = PL.load_model(os.environ.get("RIX_WEIGHTS", "best_fp16.pt"))
 reader = easyocr.Reader(["en"], gpu=False, verbose=False)
 t = time.time()
 P, F, lab, pf = PL.run(rgb, tr, crs, model, local, reader, "naming_model.pkl", f"{OUT}/carte_geologique.gpkg",

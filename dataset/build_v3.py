@@ -1,4 +1,4 @@
-"""Constructeur du Dataset GeoRas2Vec v3 (mini-jeu 4k -> Palier A 33k x5 -> Palier B 66k x10).
+"""Constructeur du Dataset RiX v3 (mini-jeu 4k -> Palier A 33k x5 -> Palier B 66k x10).
 
 Corrige tous les défauts identifiés lors de l'audit du dataset v2.0 sur Hugging Face :
 1. Zéro fuite spatiale : réutilise strictement les mêmes paramètres `BlockSplit` que `build_config.json` (seed=2026)
@@ -29,7 +29,7 @@ from skimage.color import rgb2lab
 from skimage.registration import phase_cross_correlation
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import aug_v3 as A3
 import build_tiles as G
@@ -108,47 +108,44 @@ def sample_regime(rng):
     return "standard"
 
 
-def make_synth_v3_tile(src, bs, split, rng, max_tries=40, min_inst=2, max_inst=350):
+def regime_overrides(regime, rng):
+    """Traduit un régime difficile en réglages du moteur de rendu : tout est imprimé puis numérisé en une seule passe, jamais
+    plaqué après coup sur une image déjà scannée."""
+    u = rng.random
+    if regime == "topo":
+        ov = dict(topo=True)
+        if u() < 0.25:
+            ov["hillshade"] = float(rng.uniform(0.05, 0.18))
+        return ov
+    if regime == "hard_color":
+        ov = dict(palette="mono") if u() < 0.35 else dict(compress=float(rng.uniform(0.45, 0.75)))
+        return dict(ov, topo=True) if u() < 0.45 else ov
+    if regime == "no_contacts":
+        return dict(contacts=False)
+    if regime == "hard_pattern":
+        return dict(pattern_p=0.9)
+    if regime == "physical_deg":
+        ov = dict(age=float(rng.uniform(0.5, 1.0)), fold=bool(u() < 0.5), quality="poor" if u() < 0.5 else "good")
+        if u() < 0.5:
+            ov["hillshade"] = float(rng.uniform(0.06, 0.20))
+        return dict(ov, topo=True) if u() < 0.45 else ov
+    return {}
+
+
+def make_synth_v3_tile(src, bs, split, rng, max_tries=40, min_inst=2, max_inst=350, topo="auto"):
     """Génère une tuile synthétique v3 complète (plaque + encre multi-label + régime difficile + has_fault_gt)."""
     regime = sample_regime(rng)
-    overrides = {}
-    if regime == "no_contacts":
-        overrides["contacts"] = False
-    elif regime == "hard_pattern":
-        overrides["pattern_p"] = 0.9
-    elif regime == "hard_color":
-        overrides["palette"] = "mono" if rng.random() < 0.35 else "legend"
-
+    overrides = regime_overrides(regime, rng)
     for _ in range(max_tries):
-        res = G.synth_tile(src, bs, split, rng, max_tries=10, overrides=overrides, layers=True)
+        res = G.synth_tile(src, bs, split, rng, max_tries=10, overrides=overrides, layers=True, topo=topo)
         if res is None:
             continue
         rgb, inst, Uf, flt, meta = res
-        n_inst = int(inst.max())
-        if not (min_inst <= n_inst <= max_inst):
+        if not (min_inst <= int(inst.max()) <= max_inst):
             continue
         ed = meta["edition"]
-        plate = ed.pop("_plate")
-        ink_cls = ed.pop("_ink")
-
-        # Convertit ink_cls (0..5) en multi-label 7 canaux
-        ink7 = np.zeros((7, rgb.shape[0], rgb.shape[1]), dtype=np.float32)
-        for c in range(6):
-            ink7[c] = (ink_cls == c).astype(np.float32)
-
-        py_rng = random.Random(int(rng.integers(1 << 30)))
-        if regime == "hard_color":
-            rgb = A3.compress_unit_colors(rgb, py_rng, alpha=py_rng.uniform(0.45, 0.75))
-            plate = A3.compress_unit_colors(plate, py_rng, alpha=0.55)
-        if regime == "physical_deg" or (regime == "topo" and py_rng.random() < 0.35):
-            rgb = A3.add_hillshade(rgb, py_rng)
-            if py_rng.random() < 0.5:
-                rgb = A3.add_paper_fold(rgb, py_rng)
-        if regime == "topo" or (regime in ("hard_color", "physical_deg") and py_rng.random() < 0.45):
-            rgb, tmask = A3.topo_overlay_with_mask(rgb, py_rng)
-            ink7[6] = tmask.astype(np.float32)
-        ink7[0] = (ink7[1:].max(axis=0) < 0.5).astype(np.float32)
-
+        plate, ink7 = ed.pop("_plate"), ed.pop("_ink7")
+        ed.pop("_ink")
         has_fault_gt = src.name not in NO_FAULT_SOURCES and (src.faults is not None and len(src.faults) > 0)
         return dict(
             rgb=rgb,
@@ -164,7 +161,13 @@ def make_synth_v3_tile(src, bs, split, rng, max_tries=40, min_inst=2, max_inst=3
     return None
 
 
+RECORD_KEYS = {"rgb", "inst", "flt", "plate", "ink_bm", "meta", "regime", "has_fault_gt", "units"}
+
+
 def make_v3_record(tid, source, continent, kind, split, crs, tile_dict):
+    unknown = set(tile_dict) - RECORD_KEYS
+    if unknown:              # une clé ignorée en silence, c'est une colonne vide dans tout le jeu de données
+        raise ValueError(f"make_v3_record: clés inconnues {sorted(unknown)} (attendu : {sorted(RECORD_KEYS)})")
     rgb = tile_dict["rgb"]
     inst = tile_dict["inst"]
     flt = tile_dict["flt"]
@@ -196,11 +199,92 @@ def make_v3_record(tid, source, continent, kind, split, crs, tile_dict):
     }
 
 
+IMG_STRUCT_TYPE = pa.struct([("bytes", pa.binary()), ("path", pa.string())])
+V3_ARROW_SCHEMA = pa.schema([
+    ("id", pa.string()),
+    ("source", pa.string()),
+    ("continent", pa.string()),
+    ("kind", pa.string()),
+    ("split", pa.string()),
+    ("regime", pa.string()),
+    ("has_fault_gt", pa.bool_()),
+    ("image", IMG_STRUCT_TYPE),
+    ("instances", IMG_STRUCT_TYPE),
+    ("faults", IMG_STRUCT_TYPE),
+    ("plate", IMG_STRUCT_TYPE),
+    ("ink", IMG_STRUCT_TYPE),
+    ("n_instances", pa.int64()),
+    ("land_fraction", pa.float64()),
+    ("fault_pixels", pa.int64()),
+    ("px_size_m", pa.float64()),
+    ("crs", pa.string()),
+    ("bounds", pa.list_(pa.float64())),
+    ("units", pa.string()),
+    ("render", pa.string()),
+    ("texts", pa.string()),
+])
+
+
+def _norm_img_cell(v):
+    if v is None:
+        return None
+    if isinstance(v, dict):
+        b = v.get("bytes")
+        return {"bytes": bytes(b), "path": str(v.get("path", ""))} if b is not None else None
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return {"bytes": bytes(v), "path": ""}
+    return None
+
+
+def _norm_bounds(v):
+    if v is None:
+        return [0.0, 0.0, 0.0, 0.0]
+    lst = [float(x) for x in v]
+    return lst if len(lst) > 0 else [0.0, 0.0, 0.0, 0.0]
+
+
+def _norm_int(v, default=0):
+    if v is None:
+        return default
+    try:
+        if pd.isna(v):
+            return default
+    except (TypeError, ValueError):
+        pass
+    return int(v)
+
+
+def _norm_float(v, default=0.0):
+    if v is None:
+        return default
+    try:
+        if pd.isna(v):
+            return default
+    except (TypeError, ValueError):
+        pass
+    return float(v)
+
+
 def write_v3_shard(records, out_parquet):
-    os.makedirs(os.path.dirname(out_parquet), exist_ok=True)
-    df = pd.DataFrame(records)
+    os.makedirs(os.path.dirname(out_parquet) or ".", exist_ok=True)
+    cols = {}
+    for field in V3_ARROW_SCHEMA:
+        name = field.name
+        if name in ("image", "instances", "faults", "plate", "ink"):
+            cols[name] = [_norm_img_cell(r.get(name)) for r in records]
+        elif name == "bounds":
+            cols[name] = [_norm_bounds(r.get(name)) for r in records]
+        elif name == "has_fault_gt":
+            cols[name] = [bool(True if r.get(name) is None else r.get(name)) for r in records]
+        elif name in ("n_instances", "fault_pixels"):
+            cols[name] = [_norm_int(r.get(name), 0) for r in records]
+        elif name in ("land_fraction", "px_size_m"):
+            cols[name] = [_norm_float(r.get(name), 0.0) for r in records]
+        else:
+            cols[name] = [str(r.get(name, "") if r.get(name) is not None else "") for r in records]
+    tbl = pa.Table.from_pydict(cols, schema=V3_ARROW_SCHEMA)
     tmp = str(out_parquet) + ".tmp"
-    df.to_parquet(tmp, index=False, compression="zstd")
+    pq.write_table(tbl, tmp, compression="zstd")
     os.replace(tmp, out_parquet)
     return out_parquet
 
@@ -376,7 +460,7 @@ def audit_v3_dir(out_dir):
 if __name__ == "__main__":
     import argparse
 
-    ap = argparse.ArgumentParser(description="Constructeur & auditeur Dataset GeoRas2Vec v3")
+    ap = argparse.ArgumentParser(description="Constructeur & auditeur Dataset RiX v3")
     ap.add_argument("--sample-dir", default="/home/antigravity/georas_work/hf_sample")
     ap.add_argument("--out-dir", default="/home/antigravity/georas_work/dataset_v3_qc")
     ap.add_argument("--copies-per-train", type=int, default=4)

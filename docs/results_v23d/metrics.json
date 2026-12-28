@@ -1,0 +1,94 @@
+{
+  "version": "2.3b",
+  "hf_subdir": "v2.3d",
+  "dataset": "PerfectWin/rix-dataset-v4",
+  "init_from": "PerfectWin/rix-model/v2.2-proof/best_fp16.pt",
+  "steps": 8000,
+  "batch": 4,
+  "grad_accum": 2,
+  "lr": 5e-05,
+  "w_fault": 0.4,
+  "w_cldice": 0.35,
+  "fault_pos_weight": 12.0,
+  "real_fault_boost": 1.25,
+  "small_unit_weights": false,
+  "step0_brgm": 0.0977,
+  "early_stopped": false,
+  "unique_synth_seen": 33839,
+  "best_val_score": 0.0874,
+  "calibrated_fthr_val": 0.15,
+  "unit_embed_benchmark": {
+    "disabled": true,
+    "unit_matching_method": "raw_ink_masked_median (0 params, 93.2% hard / 97.0% clean)"
+  },
+  "total_minutes": 85.41,
+  "cfg": {
+    "arch": "unetpp",
+    "encoder": "efficientnet-b4",
+    "sep_encoder": "resnet34",
+    "sep": true,
+    "sep_global_context": false,
+    "sep_ctx_type": "none",
+    "sep_multi_label": true,
+    "seg_coord_att": false,
+    "relational_emb": false,
+    "relational_lab": true,
+    "relational_weber": true,
+    "relational_barrier": false,
+    "relational_ink_barrier": true,
+    "emb_dim": 16,
+    "fault_strip": true,
+    "unit_embed": false,
+    "unit_embed_dim": 16,
+    "input": "rgb+lab",
+    "offsets": [
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        3,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        9,
+        0
+      ],
+      [
+        0,
+        9
+      ],
+      [
+        9,
+        9
+      ],
+      [
+        9,
+        -9
+      ],
+      [
+        27,
+        0
+      ],
+      [
+        0,
+        27
+      ]
+    ],
+    "n_short": 2,
+    "aux_boundary": false,
+    "fault_types": false,
+    "mws_stride": 1,
+    "mws_min_size": 20,
+    "tile": 512,
+    "version": "2.3b"
+  }
+}

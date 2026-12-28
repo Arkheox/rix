@@ -1,6 +1,6 @@
 import os as _o, sys as _s
 _R = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..", "..") if "eval" in __file__ else _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "..")
-_s.path[:0] = [_o.path.join(_R, "georas2vec"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
+_s.path[:0] = [_o.path.join(_R, "rix"), _o.path.join(_R, "training", "eval"), _o.path.join(_R, "training")]
 import os, random, time, pickle, numpy as np, torch, torch.nn as nn
 from torch.utils.data import IterableDataset, DataLoader
 import code_reader as CR

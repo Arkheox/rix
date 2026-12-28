@@ -1,9 +1,9 @@
 # =====================================================================================
-#  GEORAS2VEC – ENTRAÎNEMENT FINAL
+#  RIX – ENTRAÎNEMENT FINAL
 #  Modèle retenu par le labo (rounds 1-3) : U-Net++ / EfficientNet-B4, entrée RGB+Lab,
 #  augmentations de couleur, affinités (10 décalages) + failles, mutex watershed.
-#  Données : dataset GeoRas2Vec complet (6 600 tuiles, 4 continents), split spatial.
-#  Sorties (/kaggle/working/georas2vec_model) :
+#  Données : dataset RiX complet (6 600 tuiles, 4 continents), split spatial.
+#  Sorties (/kaggle/working/rix_model) :
 #    best.pt (poids + config), best_fp16.pt, history.csv, test_metrics.csv, metrics.json, figures
 # =====================================================================================
 import os, io, sys, json, time, copy
@@ -26,7 +26,7 @@ N_VAL = int(E("GC_NVAL", 12))                # tuiles de validation par source (
 P_REAL = float(E("GC_PREAL", 0.35))          # part de tuiles RÉELLES dans chaque lot (elles ne font que 21 % du dataset)
 MAX_HOURS = float(E("GC_MAX_HOURS", 8.0))    # garde-fou : on arrête l'entraînement avant la limite Kaggle (12 h)
 N_TEST = int(E("GC_NTEST", 0))               # 0 = tout le jeu de test
-OUT = Path(E("GC_OUT", "/kaggle/working/georas2vec_model")); OUT.mkdir(parents=True, exist_ok=True)
+OUT = Path(E("GC_OUT", "/kaggle/working/rix_model")); OUT.mkdir(parents=True, exist_ok=True)
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 T_START = time.time()
 print("Matériel :", DEV, torch.cuda.get_device_name(0) if DEV == "cuda" else "", flush=True)
@@ -46,8 +46,8 @@ def find_dir(marker):
 
 
 DATA = Path(E("GC_DATA")) if E("GC_DATA") else find_dir("test-00000.parquet")       # dataset complet
-HARD = Path(E("GC_HARD")) if E("GC_HARD") else find_dir("hard_mono-00000.parquet")  # jeux pièges (georas2vec-mini)
-assert DATA is not None, "dataset GeoRas2Vec introuvable (ajoute la sortie du notebook georas2vec-dataset en entrée)"
+HARD = Path(E("GC_HARD")) if E("GC_HARD") else find_dir("hard_mono-00000.parquet")  # jeux pièges (rix-mini)
+assert DATA is not None, "dataset RiX introuvable (ajoute la sortie du notebook rix-dataset en entrée)"
 print("Données :", DATA, "| pièges :", HARD, flush=True)
 
 
@@ -235,7 +235,7 @@ def rgb2lab(x):
     return torch.stack([L / 50 - 1, a / 64, b / 64], 1)
 
 
-class GeoRas2VecNet(nn.Module):
+class RixNet(nn.Module):
     """Entrée : image uint8 B x 3 x H x W (H, W multiples de 32). Sortie : K affinités + 1 carte de failles (logits)."""
 
     def __init__(self, cfg, pretrained=True):
@@ -364,7 +364,7 @@ def val_score(model):
 
 # ------------------------------------------------------------------ entraînement
 torch.manual_seed(0)
-model = GeoRas2VecNet(CFG).to(DEV)
+model = RixNet(CFG).to(DEV)
 ema = copy.deepcopy(model).eval()                      # moyenne glissante des poids (souvent plus stable)
 for p in ema.parameters():
     p.requires_grad_(False)
@@ -425,7 +425,7 @@ del dl
 
 # ------------------------------------------------------------------ test final (meilleur point de contrôle)
 ck = torch.load(OUT / "best.pt", map_location=DEV)
-model = GeoRas2VecNet(CFG, pretrained=False).to(DEV)
+model = RixNet(CFG, pretrained=False).to(DEV)
 model.load_state_dict(ck["state_dict"]); model.eval()
 torch.save({"state_dict": {k: (v.half() if v.is_floating_point() else v) for k, v in ck["state_dict"].items()},
             "cfg": CFG, "step": ck["step"]}, OUT / "best_fp16.pt")

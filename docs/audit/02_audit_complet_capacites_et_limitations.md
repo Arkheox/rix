@@ -1,6 +1,6 @@
-# Rapport d'Audit Complet, Capacités et Limitations — GeoRas2Vec (v0.8)
+# Rapport d'Audit Complet, Capacités et Limitations — RiX (v0.8)
 
-> **Constat liminaire essentiel** : `GeoRas2Vec` n'est **pas** un agent autonome ni un LLM conversationnel — c'est un **pipeline spécialisé de vision par ordinateur + apprentissage tabulaire** (7 modèles hétérogènes chaînés séquentiellement) dédié à la vectorisation de cartes géologiques scannées en GeoPackage SIG. La qualité scientifique et expérimentale du projet (en particulier `docs/EXPERIMENTS.md`) est remarquablement rigoureuse, mais le code de production présente **des bugs bloquants, des limites structurelles sévères sur les cartes hors-USGS et aucune boucle d'autonomie ou d'auto-évaluation**.
+> **Constat liminaire essentiel** : `RiX` n'est **pas** un agent autonome ni un LLM conversationnel — c'est un **pipeline spécialisé de vision par ordinateur + apprentissage tabulaire** (7 modèles hétérogènes chaînés séquentiellement) dédié à la vectorisation de cartes géologiques scannées en GeoPackage SIG. La qualité scientifique et expérimentale du projet (en particulier `docs/EXPERIMENTS.md`) est remarquablement rigoureuse, mais le code de production présente **des bugs bloquants, des limites structurelles sévères sur les cartes hors-USGS et aucune boucle d'autonomie ou d'auto-évaluation**.
 
 ---
 
@@ -25,7 +25,7 @@
 ### Bugs critiques (crash ou corruption silencieuse des résultats)
 
 1. **[CRITIQUE] Hypothèse d'image carrée (`N = inst.shape[0]`) — Crash ou perte massive de noms sur 99 % des vraies cartes**
-   - **Localisation** : [`naming_model.py:104-109, 141-143`](../../georas2vec/naming_model.py#L104-L109) et [`leader.py:27-30, 68, 77`](../../georas2vec/leader.py#L27-L30).
+   - **Localisation** : [`naming_model.py:104-109, 141-143`](../../rix/naming_model.py#L104-L109) et [`leader.py:27-30, 68, 77`](../../rix/leader.py#L27-L30).
    - **Effet vérifié** : Dans `analyse_blocks`, les blocs des bords droit (`H > W`, ex. `2048×400`) et inférieur (`W > H`, ex. `400×2048`) ne sont pas carrés.
      - Si `H > W` : `sx` est borné à `H-1` au lieu de `W-1` → **`IndexError` (crash en production)** sur `lum[sy, sx]` et `D[iy, ix]`.
      - Si `W > H` : `x1` est borné à `H-1` ; tout mot ayant `x0 ≥ H` donne `x1 - x0 < 2` et est **silencieusement ignoré** (toute la bande inférieure droite de la carte perd 100 % de ses étiquettes !).
@@ -45,19 +45,19 @@
 ### Bugs majeurs (dégradation silencieuse de qualité ou comportement incohérent)
 
 5. **[MAJEUR] Incompatibilité avec les codes géologiques internationaux (lettres grecques, tirets, slashes)**
-   - **Localisation** : [`naming_model.py:72`](../../georas2vec/naming_model.py#L72), [`code_reader.py:14`](../../georas2vec/code_reader.py#L14).
+   - **Localisation** : [`naming_model.py:72`](../../rix/naming_model.py#L72), [`code_reader.py:14`](../../rix/code_reader.py#L14).
    - **Effet vérifié** : Les symboles `γ`, `β`, `δ`, `η`, `ρ`, `-`, `/` (omniprésents sur cartes BRGM, européennes, africaines, asiatiques) sont supprimés par la regex de `to_codes()` et absents de `CHARS` du `CRNN`. `β → ""`, `γ3 → "3"` (échec total).
 
 6. **[MAJEUR] Surfaces (`area_km2`) et longueurs (`longueur_km`) fausses hors SCR métrique**
-   - **Localisation** : [`pipeline.py:168`](../../georas2vec/pipeline.py#L168), [`pipeline.py:634`](../../georas2vec/pipeline.py#L634).
+   - **Localisation** : [`pipeline.py:168`](../../rix/pipeline.py#L168), [`pipeline.py:634`](../../rix/pipeline.py#L634).
    - **Effet** : Divise `P.area` par `1e6` et `F.length` par `1000` sans vérifier les unités du CRS (`crs.is_geographic` ou pieds US). Sur une carte en WGS 84 (`EPSG:4326`), toutes les surfaces affichent `0.000 km²`.
 
 7. **[MAJEUR] Contamination par les polygones voisins dans `swatch_match.poly_embeddings`**
-   - **Localisation** : [`swatch_match.py:87-98`](../../georas2vec/swatch_match.py#L87-L98).
+   - **Localisation** : [`swatch_match.py:87-98`](../../rix/swatch_match.py#L87-L98).
    - **Effet** : Découpe des patches `64×128` centrés sur des pixels aléatoires du polygone **sans masquer les pixels hors polygone** et sans érosion interne (contrairement à l'entraînement `poly_patches` qui érode de 6 px !). Tout polygone petit ou allongé a un embedding dominé par ses voisins.
 
 8. **[MAJEUR] `merge_slivers` détruit des vraies petites unités géologiques**
-   - **Localisation** : [`pipeline.py:469-497`](../../georas2vec/pipeline.py#L469-L497).
+   - **Localisation** : [`pipeline.py:469-497`](../../rix/pipeline.py#L469-L497).
    - **Effet** : Fusionne aveuglément tout polygone non nommé `< 200 px` dans le voisin à la plus longue frontière **sans vérifier la différence de couleur** (alors que `absorb_slivers` juste en dessous, lignes 500–524, vérifiait `d <= 25.0`, mais n'est jamais appelée !).
 
 9. **[MAJEUR] `pipeline.run()` n'utilise PAS `code_reader` si appelé hors `scripts/vectorize.py`**
@@ -65,17 +65,17 @@
    - **Effet** : Le branchement du `CRNN` se fait par **monkey-patching** de `PL.read_text` dans le script CLI uniquement ! Un utilisateur appelant l'API Python `pipeline.run()` obtient des résultats dégradés sans avertissement.
 
 10. **[MAJEUR] Écrasement de la colonne `nom` fournie par l'utilisateur dans `legende.csv`**
-    - **Localisation** : [`pipeline.py:627`](../../georas2vec/pipeline.py#L627).
+    - **Localisation** : [`pipeline.py:627`](../../rix/pipeline.py#L627).
     - **Effet** : Reconstruit `P["nom"]` à partir de `code + " – " + lithologie`, en ignorant totalement `lg["nom"]`.
 
 11. **[MAJEUR] Couche failles non traduite en anglais (`--lang en`)**
-    - **Localisation** : [`pipeline.py:167-168, 638-643`](../../georas2vec/pipeline.py#L638-L643).
+    - **Localisation** : [`pipeline.py:167-168, 638-643`](../../rix/pipeline.py#L638-L643).
     - **Effet** : En mode `--lang en` (défaut !), la couche `geology_faults` conserve les attributs français `type = "indéterminée"` et `longueur_km`.
 
 12. **[MODÉRÉ] Code mort / fonctions non branchées et effets de bord à l'import**
     - `propagate.clean_anchors` et `pipeline.absorb_slivers` : codées, jamais appelées.
-    - `naming_model.py:16-21` lit `naming_cache/` sur disque dès l'`import` ; `swatch_match.py:8` force `torch.set_num_threads(4)` dès l'`import` ; `georas2vec/__init__.py` modifie `sys.path`.
-    - `pipeline.py:549` : `os.environ.get("GEORAS2VEC_LANG", os.environ.get("GEORAS2VEC_LANG", "en"))` (doublon).
+    - `naming_model.py:16-21` lit `naming_cache/` sur disque dès l'`import` ; `swatch_match.py:8` force `torch.set_num_threads(4)` dès l'`import` ; `rix/__init__.py` modifie `sys.path`.
+    - `pipeline.py:549` : `os.environ.get("RIX_LANG", os.environ.get("RIX_LANG", "en"))` (doublon).
     - `water.py:10` : paramètre `codes_vocab` ignoré (utilise le global mutable `NM.VOCAB`).
     - `requirements.txt` : `Pillow` manquante ; `scikit-learn==1.9.1` pinné au patch près à cause de la sérialisation `pickle` (risque de sécurité + incompatibilité).
     - `fault_seg.py:30-43` : si une branche possède une micro-boucle interne ou un pixel de degré 3 résiduel, le parcours glouton abandonne la sous-branche ; et `ids[0]` raccroche arbitrairement à une seule jonction si 2 jonctions sont à ≤ 3 px.

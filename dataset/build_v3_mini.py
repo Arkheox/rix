@@ -1,4 +1,4 @@
-"""Constructeur complet du Mini-Dataset GeoRas2Vec v3 (~3 600 tuiles, ~1,6 Go Parquet Zstd).
+"""Constructeur complet du Mini-Dataset RiX v3 (~3 600 tuiles, ~1,6 Go Parquet Zstd).
 
 Combine 4 piliers complémentaires sans aucune fuite spatiale :
 1. `BRGM-50k` réel (1:50 000, ~4,2 m/px) : scans WMS `SCAN_D_GEOL50` + vecteurs BD Charm-50 recalés
@@ -20,6 +20,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import time
 import urllib.parse
@@ -37,7 +38,7 @@ from rasterio.transform import from_bounds
 from scipy import ndimage as ndi
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "georas2vec")]
+sys.path[:0] = [str(ROOT / "dataset"), str(ROOT / "training"), str(ROOT / "rix")]
 
 import aug_v3 as A3
 import build_tiles as G
@@ -63,8 +64,11 @@ USGS_STATES = ["CA", "NV", "CO", "AZ", "UT", "ID"]
 def download_cached(url, dst, timeout=180):
     dst = Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
+    is_zip = dst.suffix.lower() == ".zip"
     if dst.exists() and dst.stat().st_size > 10_000:
-        return dst
+        if not is_zip or zipfile.is_zipfile(dst):
+            return dst
+        dst.unlink(missing_ok=True)
     tmp = Path(str(dst) + ".part")
     for attempt in range(4):
         try:
@@ -75,9 +79,13 @@ def download_cached(url, dst, timeout=180):
                     if not chunk:
                         break
                     fh.write(chunk)
+            if is_zip and not zipfile.is_zipfile(tmp):
+                tmp.unlink(missing_ok=True)
+                raise zipfile.BadZipFile(f"Non-ZIP response from {url} (HTML/error page)")
             os.replace(tmp, dst)
             return dst
-        except Exception as e:
+        except Exception:
+            tmp.unlink(missing_ok=True)
             if attempt == 3:
                 raise
             time.sleep(3 * (attempt + 1))
@@ -130,11 +138,24 @@ def load_brgm_raw(dep, raw_dir):
     return P, L
 
 
+def decode_notation(t):
+    """Les notations BD Charm-50 codent le grec en ISO-8859-7 dans un champ Latin-1 : « æã4 » se lit « ζγ4 ».
+    Û y tient lieu du Є du Cambrien ; les autres signes de la police BRGM, sans équivalent sûr, sont omis."""
+    out = ""
+    t = re.sub("[û¡¥©ü]", "", t.replace("Û", "Є"))
+    for c in t:
+        try:
+            out += bytes([ord(c)]).decode("iso8859_7") if 0xC1 <= ord(c) <= 0xF9 else c
+        except UnicodeDecodeError:
+            out += c
+    return out
+
+
 def load_brgm_source(dep, raw_dir, simplify_m=3.0):
     """Construit un objet `build_tiles.Source` 1:50 000 à partir de BD Charm-50 pour le rendu synthétique multi-styles."""
     P, L = load_brgm_raw(dep, raw_dir)
     P = G._clean(P, "EPSG:2154", simplify_m=simplify_m)
-    P["NOTATION"] = P["NOTATION"].fillna("?").astype(str)
+    P["NOTATION"] = P["NOTATION"].fillna("?").astype(str).map(decode_notation)
     P["DESCR"] = P["DESCR"].fillna("").astype(str)
     units, tab = G.build_units(P, "NOTATION", "NOTATION", "DESCR", "DESCR")
     # Préfère la couleur CMJN officielle BRGM quand elle est renseignée, sinon charte CGMW
@@ -157,7 +178,32 @@ def load_brgm_source(dep, raw_dir, simplify_m=3.0):
         flts = gpd.GeoDataFrame(L[["kind", "concealed"]], geometry=L.geometry, crs="EPSG:2154")
     else:
         flts = None
-    return G.Source(f"BRGM-50k-{dep}", "Europe", units, tab, flts, px_range=(4.0, 24.0), min_land=0.75)
+    # 1/50 000 numérisé entre 150 et 370 dpi : 3,4 à 8,5 m/px (le vrai scan BRGM est à 4,2 m/px)
+    src = G.Source(f"BRGM-50k-{dep}", "Europe", units, tab, flts, px_range=(3.4, 8.5), min_land=0.75)
+    src.points = load_brgm_points(dep, raw_dir)
+    return src
+
+
+def load_brgm_points(dep, raw_dir):
+    """Pendages, foliations (P_STRUCT) et carrières / sondages (P_DIVERS) réellement imprimés sur la feuille."""
+    parts = []
+    for f in glob.glob(str(Path(raw_dir) / f"GEO050K_HARM_{dep}" / "**" / "*P_*.shp"), recursive=True):
+        g = G._read(f)
+        if not len(g):
+            continue
+        g = (g.set_crs("EPSG:2154") if g.crs is None else g.to_crs("EPSG:2154"))
+        d = g["DESCR"].astype(str).str.lower()
+        kind = np.select(
+            [d.str.contains("horizontal"), d.str.contains("vertical"), d.str.contains("schistosit|foliation"), d.str.contains("stratification"),
+             d.str.contains("sondage|forage|puits"), d.str.contains("carri"), d.str.contains("source|doline|grotte|gîte")],
+            ["horizontal", "vertical", "foliation", "dip", "borehole", "quarry", "ring"], "")
+        num = lambda c: pd.to_numeric(g[c], errors="coerce").fillna(0) if c in g.columns else 0
+        g = gpd.GeoDataFrame({"kind": kind, "az": num("AZIMUT"), "dip": num("PENDAGE")}, geometry=g.geometry, crs="EPSG:2154")
+        g["dip"] = g.dip.where(g.dip.between(1, 90), 0)                       # 999 = valeur manquante, jamais imprimée
+        bad = ~g.az.between(0, 360) & g.kind.isin(["horizontal", "vertical", "foliation", "dip"])
+        parts.append(g[(g.kind != "") & g.geometry.notnull() & ~bad])
+    parts = [p for p in parts if len(p)]
+    return gpd.GeoDataFrame(pd.concat(parts, ignore_index=True), crs="EPSG:2154") if parts else None
 
 
 def load_usgs_sgmc_source(st, raw_dir, simplify_m=25.0):
