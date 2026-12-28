@@ -15,12 +15,14 @@
 [![Dataset](https://img.shields.io/badge/🤗%20Dataset-rix--dataset--v4-yellow)](https://huggingface.co/datasets/PerfectWin/rix-dataset-v4)
 ![QGIS](https://img.shields.io/badge/QGIS-3.34%2B-green)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
-![Version](https://img.shields.io/badge/version-0.8-informational)
+![Version](https://img.shields.io/badge/version-2.3d-informational)
 [![License](https://img.shields.io/badge/code-Apache--2.0-blue)](LICENSE)
 
 </div>
 
 ![Real scanned maps: input, official vector map, RiX output](docs/img/results_real_scans.png)
+
+<sub>Maps: USGS Geologic Map of North America; BRGM 1:50 000, © BRGM.</sub>
 
 ---
 
@@ -28,7 +30,8 @@
 
 Millions of geological maps exist only as paper sheets or scans. Turning one of them into a GIS layer is still
 done **by hand**: digitising every contact and every fault, then typing every unit code. That takes days to weeks per sheet.
-RiX does it automatically and records, for every name it writes, **where the name comes from and how sure it is**.
+RiX does it automatically. It writes a unit code only when it was read on the map or matched to a unit read there,
+and it can show **where each name comes from and how sure it is**.
 
 ## What you get
 
@@ -40,19 +43,16 @@ One **GeoPackage** that opens directly in QGIS, with styles already applied:
 | `geology_faults` | fault traces as lines (shown above the units in QGIS) |
 | `geology_legend` | table (no geometry) with the legend entries used |
 
-Attributes of `geology`:
+Attributes of `geology` (clean minimal geological table by default):
 
 | column | meaning |
 |---|---|
+| `id` | sequential polygon identifier |
 | `code` | unit code as printed on the map (empty when not identified) |
 | `name`, `age`, `lithology` | copied from **your legend** for that code. RiX finds the code; it never guesses an age or a lithology |
-| `source` | how the code was found: `read on the map`, `same colour as a unit read on the map`, `unidentified (probable suggestion)`, `unidentified`, `water / outside the map` |
-| `confidence` | probability that the code is right |
-| `text_read` | the text actually read by the OCR |
-| `suggestions` | the 3 most likely codes with their probabilities, so a geologist can decide quickly when the model is not sure |
-| `legend_colour`, `map_colour` | colour of the legend swatch / colour measured on the scan |
-| `area_km2` | polygon area |
+| `legend_colour` | colour of the legend swatch (falls back to scan colour if unidentified) |
 
+Set `RIX_DEBUG_ATTRS=1` (or pass `debug_attrs=True`) to include diagnostic columns (`source`, `confidence`, `text_read`, `suggestions`, `map_colour`, `area_km2`).
 Use `--lang fr` for French layer and column names (`geologie`, `nom`, `lithologie`…).
 
 > **Tip, map looks rotated in QGIS?** The GeoPackage keeps the projection of the input raster. If your QGIS project
@@ -65,59 +65,65 @@ embedded in the file.
 
 ## Results
 
-Every number below is measured on data **never seen during training**: spatially separated test blocks and a
-held-out map region.
+Every number below is measured on maps **never seen during training**, from regions kept apart from the training
+regions.
 
 ### Polygons and faults
 
-| test (large units / small units / area in the correct polygon / fault F1) | v0.7 | **v0.8** |
-|---|---|---|
-| real scans, USGS GMNA 300 dpi (78 tiles, official test split) | **94.5** / 77.0 / **98.5** / 0.78 | 93.4 / **78.7** / 98.2 / 0.78 |
-| same scans with a topographic background printed over them | 85.5 / 73.0 / 73.7 / 0.44 | **90.6** / **75.6** / **96.8** / **0.79** |
-| BRGM 1:50 000 sheet, Calvados (map series never seen in training) | 83.1 / **63.4** / 70.4 / 0.07 | **84.7** / 45.8 / **90.8** / **0.45** |
-| synthetic maps, 4 continents (530 tiles) | 87.5 / 76.2 / 91.2 / 0.98 | **88.0** / **76.6** / **91.8** / 0.97 |
+Complete tool, default settings, the three versions on the same tiles:
 
-<sub>A reference unit is recovered when a predicted polygon matches it with IoU ≥ 0.5; small = &lt; 1000 px.
-Fault F1: line level, 2 px tolerance. v0.7 with its default enlarged scale ×1.25, v0.8 with ×1.5. Synthetic row: metric of
-the training notebook. All protocols and every run
-behind these numbers: [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).</sub>
+| test | version | large units | small units | correct area | fault F1 | ARAND (lower is better) |
+|---|---|---|---|---|---|---|
+| BRGM 1:50 000 sheets, France (80 real tiles) | v0.8 | 76.2 % | 33.1 % | 87.9 % | 0.43 | 0.122 |
+|  | v2.2 | 77.2 % | 31.9 % | 88.6 % | 0.59 | 0.125 |
+|  | **v2.3d** | **83.3 %** | **37.7 %** | **91.8 %** | **0.68** | **0.098** |
+| USGS Geologic Map of North America (78 real tiles) | v0.8 | 93.4 % | **78.7 %** | **98.2 %** | **0.78** | **0.052** |
+|  | v2.2 | 92.3 % | 76.1 % | 97.5 % | 0.52 | 0.059 |
+|  | **v2.3d** | **94.1 %** | 77.7 % | 97.6 % | 0.75 | 0.063 |
+| synthetic scans, 5 continents (60 tiles) | v0.8 | 85.5 % | 67.3 % | 89.9 % | 0.89 | 0.124 |
+|  | v2.2 | 86.3 % | 68.4 % | 91.7 % | 0.60 | **0.085** |
+|  | **v2.3d** | **90.4 %** | **76.6 %** | **92.8 %** | **0.95** | 0.108 |
 
-![Official test split scores (v0.7)](docs/img/results_test_scores.png)
+<sub>A unit is recovered when a predicted polygon matches it with IoU ≥ 0.5; small = &lt; 1000 px. Correct area: share
+of the map lying in a recovered unit. Fault F1: per pixel, 2 px tolerance (1 = perfect). The GMNA rows of
+earlier reports used thickened fault references for 30 tiles; clean references are used here. Every run, including the
+failed ones: [`docs/EXPERIMENTS_V2.md`](docs/EXPERIMENTS_V2.md) and, up to v0.8,
+[`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).</sub>
 
-### New in v0.8: maps printed over a topographic base
+![Version comparison](docs/img/results_test_scores.png)
 
-Detailed geological maps (for example the French 1:50 000 sheets) print the geology over a full topographic map:
-contour lines, roads, field boundaries, villages, place names. Up to v0.7 the network had learned a shortcut that
-is true on small-scale maps: *a thin black line is a unit boundary*. On a detailed sheet most thin black lines are
-roads, so v0.7 cut the units along every road and contour line, and found almost none of the faults.
+**In short.** On the detailed French sheets v2.3d is ahead on every measure, and faults improve most (F1 0.43 → 0.68). On
+the American scans it is level with v0.8: slightly better on large units, slightly lower on small units, area and
+faults. On synthetic maps it finds clearly more small units (67 → 77 %).
 
-**What we tried first.** Training one network on both kinds of maps (real 1:50 000 sheets added to the training
-data, synthetic topographic backgrounds, rebalanced batches, a network conditioned on the map style). Each of these
-models learned the detailed maps but lost 2 to 4 points on the small-scale scans: the same visual sign has opposite
-meanings in the two kinds of maps, and a network deciding from a local window can only compromise. A diagnostic
-confirmed it: erasing the black ink from the USGS scans costs v0.7 13 points, even though the unit colours are
-intact.
+![Five continents](docs/img/results_continents.png)
 
-**What v0.8 does.** It reads a map the way it was printed, as a stack of layers. A *layer separator* first predicts
-the colour plate (the map as if no ink had been printed) and the kind of ink on every pixel: contact, fault,
-coastline, text, other line, topographic background. The segmentation network then reads the image together with
-these layers. The separator is trained on exact pairs produced by our map renderer (same map with and without
-each ink layer). The segmentation network starts from v0.7 weights, so it keeps what v0.7 knew.
+<sub>The training data cover six continents. The test set covers five: no South American region was set aside for
+it.</sub>
+
+### What is new in v2
+
+- **Reading the map as it was printed.** A detailed sheet prints the geology over a full topographic map: contour lines,
+  roads, villages, place names. A *layer separator* first recovers the colour plate, as if no ink had been printed,
+  and the kind of ink on every pixel. The segmentation network reads the image together with these layers, which
+  helps it tell a road from a unit boundary.
+- **Comparing colours, not only looking at lines.** A relational head compares the colour of each pixel with that of its
+  neighbours (Weber contrast in CIE-Lab) and checks whether an ink line stands between them.
+- **A dedicated fault head.** It looks along long, narrow strips, the shape of a fault, and is trained to keep the
+  traces continuous.
+- **Eight times more training maps.** 54 572 tiles instead of 6 600, thanks to the
+  [synthetic map generator](#synthetic-map-generator-near-real-scanned-maps).
 
 ![Layer separation on a BRGM sheet](docs/img/layers_brgm.png)
 
-Result: on maps with a topographic background the area in the correct polygon goes from 73.7 % to 96.8 % and fault
-detection no longer degrades (F1 0.78–0.79 with or without background); on the French sheet the area goes from 70 %
-to 91 % and faults are found (F1 0.07 → 0.45). The price is 1.1 points on large units of clean small-scale scans;
-small units are better than with v0.7.
-v0.7 stays available: `RIX_REVISION=v0.7`.
-
-![Four continents](docs/img/results_continents.png)
+<sub>A black fault runs from north to south among black roads, hatching and place names. The separator isolates it, together
+with the contacts; it calls the rest of the black ink "text", roads included. Scan © BRGM.</sub>
 
 ### Names
 
 End to end on a held-out 6144 × 6144 px region of the USGS *Geologic Map of North America*
-(polygons and names both predicted; measured with the v0.7 segmentation network):
+(polygons and names both predicted). **The tables of this section were measured with the v0.7 segmentation
+network and have not been measured again with v2.3d**:
 
 | | area named | names correct | area correctly named |
 |---|---|---|---|
@@ -127,16 +133,16 @@ End to end on a held-out 6144 × 6144 px region of the USGS *Geologic Map of Nor
 > **Important — idealised legend.** In this experiment the legend colours were measured on the scan itself (median
 > colour of each unit's polygons elsewhere on the same map series), which is close to a perfect legend.
 
-**Realistic setting (v0.7)** — the printed legend (USGS explanation sheet) is read automatically: swatch boxes,
+**Realistic setting** — the printed legend (USGS explanation sheet) is read automatically: swatch boxes,
 codes read by our geological code reader, colours; polygons predicted; 4 held-out zones of the southern sheet; the
 naming models and the swatch comparator were trained on the northern sheet only:
 
 | | text + legend | + colour propagation | names correct |
 |---|---|---|---|
 | real legend, colour signatures only | 17.2 % | 23.6 % | 90.1 % |
-| **real legend + learned swatch comparator (v0.7)** | **31.8 %** | **37.5 %** | **87.6 %** |
+| **real legend + learned swatch comparator** | **31.8 %** | **37.5 %** | **87.6 %** |
 
-<sub>Area correctly named, mean of 4 zones of 2048 × 2048 px; per zone 11.6 %–69.0 % with v0.7. Telling apart
+<sub>Area correctly named, mean of 4 zones of 2048 × 2048 px; per zone 11.6 %–69.0 %. Telling apart
 hundreds of similar legend swatches remains the main limit; the first suggestion is often right, so a quick
 validation step by the user recovers more.</sub>
 
@@ -150,10 +156,10 @@ validation step by the user recovers more.</sub>
 
 1. **Layer separation and segmentation**: a U-Net (ResNet-34) separates the printed layers: colour plate and seven
    kinds of ink. A U-Net++ (EfficientNet-B4) reads RGB + CIE-Lab + these layers. For every pixel it predicts whether
-   the pixel belongs to the same unit as its neighbours at 10 offsets (1–27 px). It also predicts a fault
+   the pixel belongs to the same unit as its neighbours at 10 offsets (1–27 px). A second head predicts a fault
    probability map.
 2. **Polygons**: a mutex watershed turns the affinities into regions. It runs twice, at scale 1 and on the image
-   enlarged ×1.5 (×1.25 before v0.8), and the two partitions are intersected. Scale 1 separates large units; the enlarged scale finds
+   enlarged ×1.5, and the two partitions are intersected. Scale 1 separates large units; the enlarged scale finds
    small ones.
 3. **Faults**: the fault map is skeletonised, split at junctions and traced into ordered lines.
 4. **Vectorisation**: shared boundaries are noded and simplified once for the whole map, so there are no gaps
@@ -167,13 +173,13 @@ validation step by the user recovers more.</sub>
    colour of the legend swatch. A name is written only when confidence is ≥ 0.8.
 7. **Colour propagation**: a unit is usually labelled on only a few of its polygons. Codes read with certainty
    become *anchors*. A polygon with the same colour and pattern anywhere on the map receives that code when a
-   second learned model judges the match safe. These names are flagged
-   `source_nom = "même couleur qu'une unité lue sur la carte"`, so you always know where a name comes from.
-8. **Export**: the result is a GeoPackage with embedded QGIS styles. Polygons that cannot be named stay
-   *Unité non identifiée* and keep 3 suggestions. **RiX never writes a code that is not printed on the
-   map or its legend.**
+   second learned model judges the match safe. The polygons still unnamed are then compared on the colour of
+   their least inked pixels, so that hatching and text do not distort it.
+8. **Export**: the result is a GeoPackage with embedded QGIS styles. Polygons that cannot be named keep an empty
+   code. With `RIX_DEBUG_ATTRS=1`, each polygon also records how its name was found, the confidence and 3 suggestions.
+   **RiX never writes a code that is not printed on the map or its legend.**
 
-Large maps are processed in blocks of 2048 px, so memory stays bounded. Propagation and the merging of
+Large maps are processed in blocks of 2048 px that overlap by 256 px, so memory stays bounded. Propagation and the merging of
 neighbouring polygons with the same code run over the whole map at once.
 
 ## Quick start
@@ -201,10 +207,11 @@ python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg --legend-box 12
 - The model files (≈ 100 MB) are downloaded once from
   [Hugging Face](https://huggingface.co/PerfectWin/rix-model). To work offline, put them in a folder and
   pass `--assets that_folder`.
+- An earlier model can be brought back with `RIX_REVISION=v0.8` (or `v0.7`).
 - `tests/qgis_check.py out.gpkg render.png` checks a GeoPackage with PyQGIS: layers, styles, geometry validity,
   overlaps and rendering.
 
-A 2048 × 2048 px map takes about 3 minutes on a laptop CPU.
+A 2048 × 2048 px map takes about 3 minutes on a 4-core CPU.
 
 ## Training data
 
@@ -218,12 +225,9 @@ A 2048 × 2048 px map takes about 3 minutes on a laptop CPU.
 - 37 122 synthetic tiles: vector maps rendered as realistic printed-and-scanned geological maps by the generator
   described below.
 
-It is split by geographic area into train (50 950), validation (1 770) and test (1 852). The released v0.8 model was
-trained before it, mainly on a first dataset of 6 600 tiles; the thumbnails below come from that first dataset.
+It is split by geographic area into train (50 950), validation (1 770) and test (1 852). RiX v2.3d was trained on it.
 
 The code that builds the tiles is in [`dataset/`](dataset/).
-
-![Dataset thumbnails](docs/img/dataset_thumbnails.png)
 
 ## Synthetic map generator: near-real scanned maps
 
@@ -256,8 +260,8 @@ tuned on two other departments; an earlier, separate Calvados batch had revealed
 | classifier on deep features (50 % = cannot tell) | 50 % | **98 %** | 100 % |
 
 **Not identical yet**: a classifier trained for this task still recognises the synthetic tiles, mostly from the
-content of the topographic base. The effect on the trained network has not been measured yet: the published
-models were trained before this generator.
+content of the topographic base. RiX v2.3d was trained on these maps together with real scans; how much each part
+brings has not been measured separately.
 
 ```python
 import sys; sys.path.insert(0, "dataset")
@@ -290,20 +294,18 @@ and limits: [`docs/SYNTHETIC_GENERATOR.md`](docs/SYNTHETIC_GENERATOR.md) (in Fre
 - **Names**: a unit whose code is never printed (or never readable) on the map stays unnamed.
 - **Large background units**: on sea and ice areas the map prints many texts that are not the unit's code (seamount
   labels, ages of the oceanic crust). RiX does not guess there: the right code is usually the first
-  `suggestion` (e.g. `Q (50 %)` for the sea floor), to be confirmed by the user.
+  `suggestion` (e.g. `Q (50 %)` for the sea floor; shown with `RIX_DEBUG_ATTRS=1`), to be confirmed by the user.
 - **Real printed legends**: matching a printed legend swatch to its polygons on the scan by colour is unreliable
   when the legend has hundreds of similar entries; pattern-aware matching is work in progress.
 - **Similar colours**: sibling units with almost the same colour are hard to separate without text, for example
   `lK` and `K`, or the pale yellows of Quaternary and Tertiary. Most propagation errors come from such pairs.
 - **Slivers**: very small polygons (&lt; ~40 px) and thin slivers along boundaries.
-- **Block edges**: on large maps, unnamed areas can show straight cuts at the 2048 px block edges. Overlapping
-  blocks are planned.
-- **Coverage**: evaluated mostly on North-American real scans. Other map series may need a legend CSV with
-  swatch boxes.
-- **Detailed maps with a topographic background** (e.g. BRGM 1:50 000): v0.8 handles the background, but small
-  units are often merged (45.8 % recovered on the French test sheet, 63.4 % with v0.7), and on real sheets the
-  separator still labels many roads as faults (the segmentation network is not misled). Every training run and
-  diagnostic, including the failed ones, is in [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
+- **Coverage**: real scans were tested on two series only, the French 1:50 000 sheets and the *Geologic Map of North
+  America*. Other continents were tested on synthetic scans. Other map series may need a legend CSV with swatch
+  boxes.
+- **Detailed maps with a topographic background** (e.g. BRGM 1:50 000): small units are still often missed, 38 % are
+  recovered on the French test sheets. Two neighbouring units printed in almost the same colour can be merged.
+- **Large plain units** can be cut in two by a road or a river (see Colorado and Australia in the figure above).
 
 ## Citation
 

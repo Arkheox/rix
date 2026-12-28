@@ -11,23 +11,31 @@ import sys
 import urllib.request
 
 GPU_CANDIDATES_FAST = [
+    ("NVIDIA RTX A4500", "SECURE", 0.25),
     ("NVIDIA RTX A5000", "SECURE", 0.27),
     ("NVIDIA RTX 4000 Ada Generation", "SECURE", 0.28),
-    ("NVIDIA RTX A4500", "SECURE", 0.25),
-    ("NVIDIA RTX A4000", "SECURE", 0.25),
-    ("NVIDIA L4", "SECURE", 0.44),
-    ("NVIDIA GeForce RTX 4090", "SECURE", 0.59),
-    ("NVIDIA A40", "SECURE", 0.40),
+    ("Tesla V100-SXM2-16GB", "COMMUNITY", 0.23),
+    ("NVIDIA RTX A5000", "COMMUNITY", 0.16),
+    ("NVIDIA GeForce RTX 4090", "COMMUNITY", 0.34),
     ("NVIDIA A40", "COMMUNITY", 0.35),
-    ("NVIDIA GeForce RTX 3090", "COMMUNITY", 0.22),
+    ("NVIDIA L4", "SECURE", 0.44),
+    ("NVIDIA A40", "SECURE", 0.59),
+    ("NVIDIA GeForce RTX 4090", "SECURE", 0.59),
 ]
 
 GPU_CANDIDATES_CHEAP = [
+    ("NVIDIA RTX A5000", "COMMUNITY", 0.16),
     ("NVIDIA RTX A4000", "COMMUNITY", 0.17),
+    ("NVIDIA GeForce RTX 3090", "COMMUNITY", 0.22),
+    ("Tesla V100-SXM2-16GB", "COMMUNITY", 0.23),
+    ("NVIDIA RTX A4500", "SECURE", 0.25),
     ("NVIDIA RTX A5000", "SECURE", 0.27),
     ("NVIDIA RTX 4000 Ada Generation", "SECURE", 0.28),
     ("NVIDIA GeForce RTX 4090", "COMMUNITY", 0.34),
     ("NVIDIA A40", "COMMUNITY", 0.35),
+    ("NVIDIA L4", "SECURE", 0.44),
+    ("NVIDIA A40", "SECURE", 0.59),
+    ("NVIDIA GeForce RTX 4090", "SECURE", 0.59),
 ]
 
 IMAGE_NAME = "pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime"
@@ -47,7 +55,7 @@ mutation($input: PodFindAndDeployOnDemandInput!) {
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "bench200", "darpa"], default="selftest")
+    ap.add_argument("--mode", choices=["selftest", "v22", "v23", "bench200", "darpa", "diag", "polish"], default="selftest")
     ap.add_argument("--branch", default="dev")
     ap.add_argument("--max-sec", type=int, default=14400)
     ap.add_argument("--hf-subdir", default="v2.3b")
@@ -67,6 +75,8 @@ def main():
         "v23": "scripts/runpod_v23_v4.sh",
         "bench200": "scripts/runpod_v23_v4.sh",
         "darpa": "scripts/runpod_darpa_bench.sh",
+        "diag": "scripts/runpod_diag_v23c.sh",
+        "polish": "scripts/runpod_v23_v4.sh",
     }
     name_map = {
         "selftest": "rix-selftest-3m",
@@ -74,10 +84,15 @@ def main():
         "v23": f"rix-{args.hf_subdir}-v4-train",
         "bench200": "rix-bench200-v4",
         "darpa": "rix-darpa-bench",
+        "diag": "rix-diag-v23c",
+        "polish": f"rix-{args.hf_subdir}-polish",
     }
     script_rel = script_map[args.mode]
     pod_name = name_map[args.mode]
-    candidates = GPU_CANDIDATES_CHEAP if args.mode == "selftest" else GPU_CANDIDATES_FAST
+    if args.mode == "polish":
+        candidates = [g for g in GPU_CANDIDATES_FAST if "V100" not in g[0] and "A4000" not in g[0]]
+    else:
+        candidates = GPU_CANDIDATES_CHEAP if args.mode in ("selftest", "diag") else GPU_CANDIDATES_FAST
 
     docker_args = (
         f'bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates '
@@ -91,21 +106,31 @@ def main():
         {"key": "RUNPOD_API_KEY", "value": "{{ RUNPOD_SECRET_RP_API_KEY }}"},
         {"key": "KAGGLE_KEY", "value": "{{ RUNPOD_SECRET_KAGGLE_KEY }}"},
         {"key": "KAGGLE_USER_NAME", "value": "{{ RUNPOD_SECRET_KAGGLE_USER_NAME }}"},
-        {"key": "MAX_RUNTIME_SEC", "value": str(900 if args.mode == "bench200" else args.max_sec)},
+        {"key": "MAX_RUNTIME_SEC", "value": str(900 if args.mode == "bench200" else (1800 if args.mode == "diag" else (2700 if args.mode == "polish" else args.max_sec)))},
         {"key": "HF_SUBDIR", "value": args.hf_subdir},
-        {"key": "STEPS", "value": str(200 if args.mode == "bench200" else args.steps)},
-        {"key": "EVAL_EVERY", "value": str(200 if args.mode == "bench200" else args.eval_every)},
+        {"key": "STEPS", "value": str(200 if args.mode == "bench200" else (1500 if args.mode == "polish" else args.steps))},
+        {"key": "EVAL_EVERY", "value": str(200 if args.mode == "bench200" else (500 if args.mode == "polish" else args.eval_every))},
         {"key": "SHARDS_PER_POOL", "value": str(args.shards_per_pool)},
-        {"key": "ROTATE_EVERY", "value": str(100 if args.mode == "bench200" else args.rotate_every)},
+        {"key": "ROTATE_EVERY", "value": str(100 if args.mode == "bench200" else (250 if args.mode == "polish" else args.rotate_every))},
     ]
     if args.mode == "bench200":
         env_list.append({"key": "EXTRA_ARGS", "value": "--max-train-shards 36 --skip-final-test"})
+    if args.mode == "polish":
+        env_list.extend([
+            {"key": "INIT_CKPT_FILE", "value": "v2.3d/best_fp16.pt"},
+            {"key": "BATCH", "value": "8"},
+            {"key": "GRAD_ACCUM", "value": "1"},
+            {"key": "LR", "value": "1.5e-5"},
+            {"key": "W_FAULT", "value": "0.25"},
+            {"key": "REAL_FAULT_BOOST", "value": "1.0"},
+            {"key": "EARLY_STOP_START", "value": "1000"},
+        ])
 
     errors = []
     for gpu_id, cloud_type, est_price in candidates:
-        disk_gb = 80 if args.mode == "v23" else (45 if args.mode in ("bench200", "v22", "darpa") else 30)
+        disk_gb = 65 if args.mode in ("v23", "polish") else (25 if args.mode == "diag" else (45 if args.mode in ("bench200", "v22", "darpa") else 30))
         min_cpu = 4
-        min_mem = 24 if args.mode in ("v23", "bench200") else 16
+        min_mem = 16
         inp = {
             "cloudType": cloud_type,
             "gpuCount": 1,

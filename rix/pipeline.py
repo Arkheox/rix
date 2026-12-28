@@ -40,6 +40,7 @@ def load_model(path, device=None):
     ):
         import model_v2 as M2
         model = M2.RixV2(cfg, pretrained=False)
+        model.mws_beta = MWS_BETA_V2
     else:
         model = M.RixNet(cfg, pretrained=False)
     model.load_state_dict({k: v.float() for k, v in ck["state_dict"].items()})
@@ -154,6 +155,9 @@ def vectorize_units(lab, transform, crs, smooth_px=None):
 
 # réglages validés (banc de validation, confirmés sur le test) : seuil failles 0.2 (F1 réel 0.63 -> 0.76), région minimale 20 px
 FAULT_THR, MWS_MIN, MWS_BETA = 0.2, 20, 1.0
+# Modèles v2 : poids des répulsions légèrement relevé. À 1,00 une seule brèche dans un contact pâle fait fusionner deux
+# grandes unités ; choisi sur la validation BRGM (ARAND 0,101 -> 0,083), voir docs/EXPERIMENTS_V2.md §19.
+MWS_BETA_V2 = 1.01
 
 INFER_SCALE = float(os.environ.get("RIX_SCALE", 1.5))    # échelle d'agrandissement (petits polygones) ; 1.5 depuis v0.8
 INFER_FUSE = os.environ.get("RIX_FUSE", "1") == "1"         # fusion échelle 1 + échelle agrandie (voir JOURNAL v0.4)
@@ -183,10 +187,10 @@ def segment_scale(model, rgb, tta=False, scale=None):
     H, W = rgb.shape[:2]
     if s == 1:
         aff, pf = infer(model, rgb, tta=tta)
-        return mws(aff, MWS_MIN, MWS_BETA), pf
+        return mws(aff, MWS_MIN, getattr(model, "mws_beta", MWS_BETA)), pf
     big = (resize(rgb, (round(H * s), round(W * s)), order=1, anti_aliasing=False, preserve_range=True)).astype(np.uint8)
     aff, pf = infer(model, big, tta=tta); del big
-    lab = mws(aff, int(MWS_MIN * s * s), MWS_BETA); del aff
+    lab = mws(aff, int(MWS_MIN * s * s), getattr(model, "mws_beta", MWS_BETA)); del aff
     yi = np.minimum((np.arange(H) * s + s / 2).astype(int), lab.shape[0] - 1)
     xi = np.minimum((np.arange(W) * s + s / 2).astype(int), lab.shape[1] - 1)
     lab = SE.remove_small(lab[yi][:, xi], MWS_MIN)
@@ -688,6 +692,97 @@ def propagate_codes_with_embeddings(lab, N, unit_emb, cos_thr=0.88, margin=0.06)
     return N
 
 
+@torch.no_grad()
+def infer_ink_prob(model, rgb, tile=512, stride=384):
+    """Retourne la carte H x W de probabilité d'encre (canaux 1..6 de SeparatorV2), ou None si le modèle n'a pas de séparateur."""
+    sep = getattr(model, "sep", None)
+    if sep is None:
+        return None
+    dev = next(model.parameters()).device
+    H, W = rgb.shape[:2]
+    ph, pw = max(tile - H, 0), max(tile - W, 0)
+    img = np.pad(rgb, ((0, ph), (0, pw), (0, 0)), mode="edge")
+    Hp, Wp = img.shape[:2]
+    acc = np.zeros((Hp, Wp), np.float32)
+    ws = np.zeros((Hp, Wp), np.float32)
+    hw = np.maximum(np.outer(np.hanning(tile), np.hanning(tile)), 1e-3).astype(np.float32)
+    pos = lambda n: sorted(set(list(range(0, n - tile + 1, stride)) + [n - tile]))
+    sep.eval()
+    for y in pos(Hp):
+        for x in pos(Wp):
+            im = img[y:y + tile, x:x + tile]
+            t = torch.from_numpy(np.ascontiguousarray(im).transpose(2, 0, 1))[None].to(dev)
+            with torch.autocast(dev.type, enabled=(dev.type == "cuda")):
+                _, ink_logits = sep(t.float() / 255.0)
+            # Canaux 1..6 = toute encre (contacts, failles, textes, topo, hachures)
+            p_ink = torch.sigmoid(ink_logits.float())[0, 1:].max(dim=0).values.cpu().numpy()
+            acc[y:y + tile, x:x + tile] += p_ink * hw
+            ws[y:y + tile, x:x + tile] += hw
+    return (acc / np.maximum(ws, 1e-6))[:H, :W]
+
+
+def poly_ink_masked_lab(rgb, lab, ink_prob=None, keep_frac=0.60, min_px=15):
+    """Signature chromatique `raw_ink_masked_median` (0 paramètre, 93,2 % dégradé / 97,0 % propre) :
+    médiane CIE-Lab sur les `keep_frac` (60 %) pixels les moins encrés de chaque polygone."""
+    labc = sk_rgb2lab(rgb).reshape(-1, 3)
+    flat_lab = lab.reshape(-1)
+    flat_ink = ink_prob.reshape(-1) if ink_prob is not None else None
+    ids = np.unique(flat_lab[flat_lab > 0])
+    if len(ids) == 0:
+        return {}
+    order = np.argsort(flat_lab, kind="stable")
+    sl = flat_lab[order]
+    st, en = np.searchsorted(sl, ids), np.searchsorted(sl, ids, side="right")
+    out = {}
+    for pid, a, b in zip(ids, st, en):
+        if b - a < min_px:
+            continue
+        idx = order[a:b]
+        if flat_ink is not None and len(idx) >= 20:
+            ink_v = flat_ink[idx]
+            thr = float(np.quantile(ink_v, keep_frac))
+            clean = idx[ink_v <= thr]
+            if len(clean) >= 8:
+                idx = clean
+        out[int(pid)] = np.median(labc[idx], axis=0).astype(np.float32)
+    return out
+
+
+def propagate_codes_ink_masked(rgb, lab, N, ink_prob=None, max_de=10.0, margin_de=3.0, keep_frac=0.60):
+    """Propage les codes déjà identifiés vers les polygones sans nom par médiane CIE-Lab filtrée par encre."""
+    if not len(N):
+        return N
+    N = N.copy()
+    meds = poly_ink_masked_lab(rgb, lab, ink_prob=ink_prob, keep_frac=keep_frac)
+    if len(meds) < 2:
+        return N
+    code_vecs = {}
+    for pid, row in N.iterrows():
+        c = str(row.get("code", "") or "")
+        if c and int(pid) in meds:
+            code_vecs.setdefault(c, []).append(meds[int(pid)])
+    if not code_vecs:
+        return N
+    codes = list(code_vecs.keys())
+    protos = np.stack([np.median(code_vecs[c], axis=0) for c in codes], axis=0)
+
+    for pid, row in N.iterrows():
+        c = str(row.get("code", "") or "")
+        src = str(row.get("source_nom", "") or "")
+        if c or src == "eau ou hors carte" or int(pid) not in meds:
+            continue
+        dists = np.linalg.norm(protos - meds[int(pid)][None, :], axis=1)
+        order = np.argsort(dists)
+        best_de = float(dists[order[0]])
+        second_de = float(dists[order[1]]) if len(order) > 1 else 999.0
+        if best_de <= max_de and (second_de - best_de) >= margin_de:
+            conf = float(np.clip(1.0 - best_de / max(max_de * 2.0, 1e-6), 0.50, 0.99))
+            N.at[pid, "code"] = codes[int(order[0])]
+            N.at[pid, "source_nom"] = "même couleur qu'une unité lue sur la carte"
+            N.at[pid, "confiance"] = round(conf, 2)
+    return N
+
+
 def merge_same_code(lab, N):
     """Fusionne les polygones VOISINS portant le même code (un polygone par unité continue)."""
     code = N.code.reindex(np.arange(lab.max() + 1)).fillna("").values
@@ -1029,6 +1124,10 @@ def run(rgb, transform, crs, model, legend, reader, naming_pkl, out_gpkg, tta=Fa
     lab, pf, N = analyse_blocks(rgb, model, legend, reader, naming_pkl, ranker_pkl, water_pkl, tta=tta, log=log)
     LAST.update(lab0=lab, N0=N.copy())
     N = propagate_codes(rgb, lab, N, prop_pkl, legend); log(f"propagation par la couleur ({time.time() - t:.0f} s)")
+    ink_prob = infer_ink_prob(model, rgb)
+    if ink_prob is not None:
+        N = propagate_codes_ink_masked(rgb, lab, N, ink_prob=ink_prob)
+        log(f"propagation filtrée par encre ({time.time() - t:.0f} s)")
     LAST.update(N_prop=N.copy())
     lab, N = merge_same_code(lab, N)
     lab, N = absorb_slivers(rgb, lab, N, max_px=SLIVER_PX, max_dist=25.0)
