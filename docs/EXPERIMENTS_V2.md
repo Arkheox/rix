@@ -629,3 +629,49 @@ Fichiers bruts archivés dans [`docs/results_v23/`](results_v23/).
 - **Matériel & coût** : RunPod `1× NVIDIA GeForce RTX 4090` (24 Go, `COMMUNITY`, `0,34 $/h`), `~25 min` (`0,17 $`, coupé proprement après le pas 1 500, solde restant `0,87 $`).
 - **Résultat** : aucun pas (`500` : `0,1043` | `1 000` : `0,0902` | `1 500` : `0,1036`) n'a battu le point de départ `v2.3d` (`0,0874`).
 - **Décision** : **`v2.3d` (`PerfectWin/rix-model/v2.3d/best_fp16.pt`) est confirmé comme meilleur modèle V4** (record failles BRGM réelles `0,693`, `+10` à `+17 pts` failles sur vrais scans, `-41 %` d'erreur sur les 6 continents réalistes).
+
+---
+
+## 19. `v2.3d` devient la version par défaut : mesure de l'outil complet — 28 décembre 2026
+
+Les sections précédentes notent le réseau seul (échelle 1). Ici on mesure ce que reçoit l'utilisateur : `rix/pipeline.py segment`, échelles 1 et 1,5 croisées, seuil de faille 0,20.
+
+### 19.1 Un réglage du découpage
+
+`MWS_BETA` est le poids donné aux séparations dans le mutex watershed. À 1,00, une seule brèche dans un contact pâle suffit à fusionner deux grandes unités. Avec `v2.3d` :
+
+| `MWS_BETA` | BRGM validation, 40 tuiles : ARAND / grandes / surface | synthétiques test, 60 tuiles : ARAND / grandes / surface |
+|---|---|---|
+| 1,00 | 0,101 / 88,6 % / 92,9 % | **0,051 / 91,9 % / 96,0 %** |
+| **1,01 (retenu)** | 0,083 / 94,1 % / 96,8 % | 0,108 / 90,4 % / 92,8 % |
+| 1,02 | 0,079 / 94,3 % / 97,0 % | 0,129 / 88,9 % / 90,7 % |
+| 1,05 | 0,082 / 94,3 % / 97,0 % | 0,166 / 86,3 % / 87,8 % |
+
+1,01 donne l'essentiel du gain sur les vrais scans pour le plus petit coût sur les synthétiques. Réserves : les 60 tuiles synthétiques ont servi à peser ce coût, et les valeurs 1,00 et 1,05 avaient déjà été essayées sur les vrais scans du test. Les modèles v0.x gardent 1,00.
+
+### 19.2 Référence des failles GMNA abîmée sur 280 tuiles
+
+Les tuiles `GMNA` du régime `real_gmna` (30 test, 30 validation, 220 entraînement ; les 30 de l'examen gelé en font partie) ont un masque de failles passé par une compression JPEG puis seuillé à `> 0` : les traits y sont 5 à 6 fois trop épais. Chacune a une jumelle propre `hfv1_…` dans la même partition, donc sans fuite. Conséquences :
+
+- les F1 failles « GMNA » de l'examen gelé et du test V4 des sections 1 à 18 sont faux, par exemple 0,90 pour `v2.2` ; sur les 78 tuiles propres du test, `v2.2` obtient 0,52 ;
+- `v2.x` a appris en partie sur ces traits épais.
+
+À faire avant un prochain entraînement : retirer ces 280 doublons du dataset (voir [`KNOWN_ISSUES.md`](../KNOWN_ISSUES.md)).
+
+Nom public : cette version s'appelle **RiX 2.3** ; la lettre `d` désigne l'essai d'entraînement (a, b, c et e ont été écartés).
+
+### 19.3 Comparaison des versions (références propres)
+
+| test | version | large units | small units | correct area | fault F1 | ARAND (lower is better) |
+|---|---|---|---|---|---|---|
+| BRGM 1:50 000 sheets, France (80 real tiles) | v0.8 | 76.2 % | 33.1 % | 87.9 % | 0.43 | 0.122 |
+|  | v2.2 | 77.2 % | 31.9 % | 88.6 % | 0.59 | 0.125 |
+|  | **v2.3d** | **83.3 %** | **37.7 %** | **91.8 %** | **0.68** | **0.098** |
+| USGS Geologic Map of North America (78 real tiles) | v0.8 | 93.4 % | **78.7 %** | **98.2 %** | **0.78** | **0.052** |
+|  | v2.2 | 92.3 % | 76.1 % | 97.5 % | 0.52 | 0.059 |
+|  | **v2.3d** | **94.1 %** | 77.7 % | 97.6 % | 0.75 | 0.063 |
+| synthetic scans, 5 continents (60 tiles) | v0.8 | 85.5 % | 67.3 % | 89.9 % | 0.89 | 0.124 |
+|  | v2.2 | 86.3 % | 68.4 % | 91.7 % | 0.60 | **0.085** |
+|  | **v2.3d** | **90.4 %** | **76.6 %** | **92.8 %** | **0.95** | 0.108 |
+
+GMNA, F1 au niveau du trait (squelettes, tolérance 2 px) : `v0.8` 0,70, `v2.2` 0,69, `v2.3d` 0,74.

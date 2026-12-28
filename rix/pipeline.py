@@ -40,6 +40,7 @@ def load_model(path, device=None):
     ):
         import model_v2 as M2
         model = M2.RixV2(cfg, pretrained=False)
+        model.mws_beta = MWS_BETA_V2
     else:
         model = M.RixNet(cfg, pretrained=False)
     model.load_state_dict({k: v.float() for k, v in ck["state_dict"].items()})
@@ -154,6 +155,9 @@ def vectorize_units(lab, transform, crs, smooth_px=None):
 
 # réglages validés (banc de validation, confirmés sur le test) : seuil failles 0.2 (F1 réel 0.63 -> 0.76), région minimale 20 px
 FAULT_THR, MWS_MIN, MWS_BETA = 0.2, 20, 1.0
+# Modèles v2 : poids des répulsions légèrement relevé. À 1,00 une seule brèche dans un contact pâle fait fusionner deux
+# grandes unités ; choisi sur la validation BRGM (ARAND 0,101 -> 0,083), voir docs/EXPERIMENTS_V2.md §19.
+MWS_BETA_V2 = 1.01
 
 INFER_SCALE = float(os.environ.get("RIX_SCALE", 1.5))    # échelle d'agrandissement (petits polygones) ; 1.5 depuis v0.8
 INFER_FUSE = os.environ.get("RIX_FUSE", "1") == "1"         # fusion échelle 1 + échelle agrandie (voir JOURNAL v0.4)
@@ -183,10 +187,10 @@ def segment_scale(model, rgb, tta=False, scale=None):
     H, W = rgb.shape[:2]
     if s == 1:
         aff, pf = infer(model, rgb, tta=tta)
-        return mws(aff, MWS_MIN, MWS_BETA), pf
+        return mws(aff, MWS_MIN, getattr(model, "mws_beta", MWS_BETA)), pf
     big = (resize(rgb, (round(H * s), round(W * s)), order=1, anti_aliasing=False, preserve_range=True)).astype(np.uint8)
     aff, pf = infer(model, big, tta=tta); del big
-    lab = mws(aff, int(MWS_MIN * s * s), MWS_BETA); del aff
+    lab = mws(aff, int(MWS_MIN * s * s), getattr(model, "mws_beta", MWS_BETA)); del aff
     yi = np.minimum((np.arange(H) * s + s / 2).astype(int), lab.shape[0] - 1)
     xi = np.minimum((np.arange(W) * s + s / 2).astype(int), lab.shape[1] - 1)
     lab = SE.remove_small(lab[yi][:, xi], MWS_MIN)
