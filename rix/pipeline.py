@@ -262,18 +262,143 @@ def code_alphabet(codes):
     return "".join(sorted({ch for c in codes for ch in str(c).translate(NM.SUP) if ch.isalnum()}))
 
 
-def read_text(rgb, reader, B=1024, OV=96, allow=None):
-    words = []
-    kw = dict(allowlist=allow) if allow else {}
-    H, W = rgb.shape[:2]
-    for y in range(0, H, B - OV):
-        for x in range(0, W, B - OV):
-            for box, txt, conf in reader.readtext(rgb[y:y + B, x:x + B], mag_ratio=2.0, text_threshold=0.6, low_text=0.3, **kw):
-                b = np.array(box) + [x, y]; cx, cy = b.mean(0)
-                if (x > 0 and cx < x + OV / 2) or (y > 0 and cy < y + OV / 2):
+def detect_text_from_sep(p_text, thr=0.35, min_h=5, max_h=44, min_w=4, max_w=130):
+    """Détecteur de boîtes de texte intégré à coût nul (0 modèle externe) depuis le canal 4 (`text`) de `SeparatorV2`.
+
+    Regroupe les glyphes sur une même ligne de base (tolère indices/exposants) tout en écartant les traits fins
+    allongés (traits de rappel, contacts) et les gros blocs fusionnés (re-seuillés à `max(thr+0.25, 0.60)`).
+    """
+    cols = ["text", "conf", "cx", "cy", "x0", "x1", "y0", "y1"]
+    if p_text is None:
+        return pd.DataFrame(columns=cols)
+    mask = p_text >= thr
+    lbl, n = ndi.label(mask, structure=np.ones((3, 3), dtype=np.int8))
+    if n == 0:
+        return pd.DataFrame(columns=cols)
+    objs = ndi.find_objects(lbl)
+    glyphs = []
+    for k, sl in enumerate(objs, 1):
+        if sl is None:
+            continue
+        y0, y1 = sl[0].start, sl[0].stop
+        x0, x1 = sl[1].start, sl[1].stop
+        h, w = y1 - y0, x1 - x0
+        comp = lbl[sl] == k
+        area = int(comp.sum())
+        if area < 4 or h < 3 or w < 2:
+            continue
+        if h > max_h or w > max_w:
+            sub_m = (p_text[sl] >= max(thr + 0.25, 0.60)) & comp
+            slbl, sn = ndi.label(sub_m)
+            for sk, ssl in enumerate(ndi.find_objects(slbl), 1):
+                if ssl is None:
                     continue
-                words.append(dict(text=txt, conf=conf, cx=cx, cy=cy, x0=b[:, 0].min(), x1=b[:, 0].max(), y0=b[:, 1].min(), y1=b[:, 1].max()))
-    return pd.DataFrame(words, columns=["text", "conf", "cx", "cy", "x0", "x1", "y0", "y1"])
+                sy0, sy1 = y0 + ssl[0].start, y0 + ssl[0].stop
+                sx0, sx1 = x0 + ssl[1].start, x0 + ssl[1].stop
+                sh, sw = sy1 - sy0, sx1 - sx0
+                sa = int((slbl[ssl] == sk).sum())
+                if sa >= 5 and 3 <= sh <= max_h and 2 <= sw <= max_w:
+                    glyphs.append([sx0, sy0, sx1, sy1, sa])
+            continue
+        fill = area / max(1, w * h)
+        if max(w, h) >= 18 and fill < 0.18:
+            continue
+        glyphs.append([x0, y0, x1, y1, area])
+
+    if not glyphs:
+        return pd.DataFrame(columns=cols)
+
+    m = len(glyphs)
+    par = list(range(m))
+    def find(a):
+        while par[a] != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+
+    glyphs.sort(key=lambda g: g[0])
+    for i in range(m):
+        x0, y0, x1, y1, _ = glyphs[i]
+        hi = y1 - y0
+        for j in range(i + 1, m):
+            bx0, by0, bx1, by1, _ = glyphs[j]
+            if bx0 - x1 > max(6, int(0.70 * hi)):
+                break
+            hj = by1 - by0
+            ov_y = min(y1, by1) - max(y0, by0)
+            min_hp, max_hp = min(hi, hj), max(hi, hj)
+            if max(0, bx0 - x1) > max(4.5, 0.50 * max_hp):
+                continue
+            if ov_y >= 0.25 * min_hp and max_hp <= 2.4 * max(min_hp, 3):
+                ri, rj = find(i), find(j)
+                if ri != rj:
+                    par[rj] = ri
+
+    groups = {}
+    for i, g in enumerate(glyphs):
+        groups.setdefault(find(i), []).append(g)
+
+    rows = []
+    for gs in groups.values():
+        x0 = min(g[0] for g in gs)
+        y0 = min(g[1] for g in gs)
+        x1 = max(g[2] for g in gs)
+        y1 = max(g[3] for g in gs)
+        bw, bh = x1 - x0, y1 - y0
+        if bh < min_h or bh > max_h or bw < min_w or bw > max_w:
+            continue
+        if sum(g[4] for g in gs) < 10:
+            continue
+        peak = float(p_text[y0:y1, x0:x1].max())
+        rows.append(dict(text="", conf=round(peak, 3), cx=0.5 * (x0 + x1), cy=0.5 * (y0 + y1),
+                         x0=float(x0), x1=float(x1), y0=float(y0), y1=float(y1)))
+    return pd.DataFrame(rows, columns=cols)
+
+
+def _merge_text_boxes(primary, extra, iou_thr=0.25):
+    """Ajoute les boîtes de `extra` (ex. SeparatorV2) qui ne recouvrent aucune boîte déjà détectée dans `primary`."""
+    if not len(extra):
+        return primary
+    if not len(primary):
+        return extra.reset_index(drop=True)
+    p_boxes = primary[["x0", "y0", "x1", "y1"]].values
+    p_areas = np.maximum(1.0, (p_boxes[:, 2] - p_boxes[:, 0]) * (p_boxes[:, 3] - p_boxes[:, 1]))
+    keep = []
+    for r in extra.itertuples():
+        ix0 = np.maximum(p_boxes[:, 0], r.x0)
+        iy0 = np.maximum(p_boxes[:, 1], r.y0)
+        ix1 = np.minimum(p_boxes[:, 2], r.x1)
+        iy1 = np.minimum(p_boxes[:, 3], r.y1)
+        inter = np.maximum(0.0, ix1 - ix0) * np.maximum(0.0, iy1 - iy0)
+        ea = max(1.0, (r.x1 - r.x0) * (r.y1 - r.y0))
+        iou = inter / (p_areas + ea - inter + 1e-6)
+        if float(iou.max()) < iou_thr:
+            keep.append(r.Index)
+    if not keep:
+        return primary
+    return pd.concat([primary, extra.loc[keep]], ignore_index=True)
+
+
+def read_text(rgb, reader, B=1024, OV=96, allow=None, sep_probs=None):
+    """Détecte les boîtes de texte via `reader` (ex. EasyOCR) et/ou le canal `text` de `SeparatorV2` (hors-ligne léger).
+    Si `reader` est None, fonctionne 100 % hors-ligne sans EasyOCR grâce à `SeparatorV2`."""
+    cols = ["text", "conf", "cx", "cy", "x0", "x1", "y0", "y1"]
+    words = []
+    if reader is not None:
+        kw = dict(allowlist=allow) if allow else {}
+        H, W = rgb.shape[:2]
+        for y in range(0, H, B - OV):
+            for x in range(0, W, B - OV):
+                for box, txt, conf in reader.readtext(rgb[y:y + B, x:x + B], mag_ratio=2.0, text_threshold=0.6, low_text=0.3, **kw):
+                    b = np.array(box) + [x, y]; cx, cy = b.mean(0)
+                    if (x > 0 and cx < x + OV / 2) or (y > 0 and cy < y + OV / 2):
+                        continue
+                    words.append(dict(text=txt, conf=conf, cx=cx, cy=cy, x0=b[:, 0].min(), x1=b[:, 0].max(), y0=b[:, 1].min(), y1=b[:, 1].max()))
+    df = pd.DataFrame(words, columns=cols)
+    if sep_probs is not None and len(sep_probs) > 4:
+        sep_df = detect_text_from_sep(sep_probs[4])
+        df = _merge_text_boxes(df, sep_df)
+    return df
 
 
 READ_CONF = 0.6
@@ -281,9 +406,9 @@ SWATCH_ENC = None   # comparateur de cases appris (swatch_match.Enc) ; nécessit
 CODE_READER = None   # lecteur de codes géologiques entraîné (code_reader.Reader) ; None = OCR générique seul
 
 
-def reread_codes(rgb, words, reader=None, pad=3, vocab=None):
+def reread_codes(rgb, words, reader=None, pad=2, vocab=None):
     """Relit chaque texte détecté avec le lecteur de codes géologiques (Є, Ʀ, exposants, petites capitales) :
-    ajoute 'code_lu' (code canonique, ex. 'CAO*', 'TRJ', 'X3g') et 'code_conf'.
+    ajoute 'code_lu' (code exact de la légende ou canonique) et 'code_conf'.
     Si `vocab` (codes de la légende) est fourni, active le décodage CTC contraint au dictionnaire."""
     reader = reader or CODE_READER
     if reader is None or not len(words):
@@ -300,6 +425,11 @@ def reread_codes(rgb, words, reader=None, pad=3, vocab=None):
         chunk = ims[i:i + 256]
         out += reader.read(chunk, vocab=vocab) if use_vocab else reader.read(chunk)
     words = words.copy(); words["code_lu"] = [o[0] for o in out]; words["code_conf"] = [o[1] for o in out]
+    # Si une boîte provient de SeparatorV2 (text=="") et est relue sûrement, renseigne aussi `text` pour les attributs
+    if "text" in words.columns:
+        empty_t = words["text"].fillna("").astype(str) == ""
+        sure_r = words["code_conf"] >= READ_CONF
+        words.loc[empty_t & sure_r, "text"] = words.loc[empty_t & sure_r, "code_lu"]
     return words
 
 
@@ -313,13 +443,13 @@ def swatch_features(lab_pixels):
     return np.concatenate([np.median(px, 0), np.median(px[L >= med], 0), np.median(px[L <= med], 0), px.std(0) / 4])
 
 
-def ocr_candidates(rgb, lab, words, vocab, naming_pkl, flt=None):
+def ocr_candidates(rgb, lab, words, vocab, naming_pkl, flt=None, sep_probs=None):
     """Toutes les paires (code lu, polygone candidat) avec leur score appris ; et l'affectation un code -> un polygone."""
     import naming_model as NM
     NM.set_vocab(vocab)
     mdl = pickle.load(open(naming_pkl, "rb"))
     reg = dict(inst=lab, rgb=rgb, lum=rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32),
-               area=np.bincount(lab.ravel()), flt=flt)
+               area=np.bincount(lab.ravel()), flt=flt, sep_probs=sep_probs)
     rows = []
     for k, wd in enumerate(words.itertuples()):
         cq = NM.to_codes(wd.text)
@@ -596,16 +726,16 @@ def resplit_conflicting_polygons(rgb, lab, words, D, min_score=0.85, min_dist_px
 
 
 def name_polygons(rgb, lab, words, legend, naming_pkl, flt=None, ranker_pkl="legend_ranker.pkl", sure=None, check=0.5,
-                  resplit=False, calibrate=None):
+                  resplit=False, calibrate=None, sep_probs=None):
     """legend : DataFrame index=code, colonnes nom, age, lithologie, couleur_hex, feat (signature de la case).
     Retourne par polygone : code, source_nom, confiance, texte_lu, suggestions.
     source_nom : 'code lu sur la carte' / 'légende' (confiance >= sure), '… – à vérifier' (check <= confiance < sure), 'non identifiée'."""
-    D, ch = ocr_candidates(rgb, lab, words, legend.index, naming_pkl, flt)
+    D, ch = ocr_candidates(rgb, lab, words, legend.index, naming_pkl, flt, sep_probs=sep_probs)
     if resplit:
         new_lab, did_split = resplit_conflicting_polygons(rgb, lab, words, D)
         if did_split:
             lab[:] = new_lab
-            D, ch = ocr_candidates(rgb, lab, words, legend.index, naming_pkl, flt)
+            D, ch = ocr_candidates(rgb, lab, words, legend.index, naming_pkl, flt, sep_probs=sep_probs)
     R = pickle.load(open(ranker_pkl, "rb"))
     sure = sure if sure is not None else R.get("sure", 0.8)
     labc = sk_rgb2lab(rgb).reshape(-1, 3)
@@ -728,6 +858,38 @@ def propagate_codes_with_embeddings(lab, N, unit_emb, cos_thr=0.88, margin=0.06)
             N.at[pid, "source_nom"] = "même couleur qu'une unité lue sur la carte"
             N.at[pid, "confiance"] = round(best, 2)
     return N
+
+
+@torch.no_grad()
+def infer_sep_probs(model, rgb, tile=512, stride=384):
+    """Retourne les 7 canaux de probabilités de `SeparatorV2` (7 x H x W : fond, contact, côte, faille, texte, autre, topo),
+    ou None si le modèle n'a pas de séparateur."""
+    sep = getattr(model, "sep", None)
+    if sep is None:
+        return None
+    dev = next(model.parameters()).device
+    H, W = rgb.shape[:2]
+    ph, pw = max(tile - H, 0), max(tile - W, 0)
+    img = np.pad(rgb, ((0, ph), (0, pw), (0, 0)), mode="edge")
+    Hp, Wp = img.shape[:2]
+    acc = np.zeros((7, Hp, Wp), np.float32)
+    ws = np.zeros((Hp, Wp), np.float32)
+    hw = np.maximum(np.outer(np.hanning(tile), np.hanning(tile)), 1e-3).astype(np.float32)
+    pos = lambda n: sorted(set(list(range(0, n - tile + 1, stride)) + [n - tile]))
+    sep.eval()
+    for y in pos(Hp):
+        for x in pos(Wp):
+            im = img[y:y + tile, x:x + tile]
+            t = torch.from_numpy(np.ascontiguousarray(im).transpose(2, 0, 1))[None].to(dev)
+            with torch.autocast(dev.type, enabled=False):
+                _, ink_logits = sep(t)
+            if hasattr(sep, "ink_probs"):
+                probs = sep.ink_probs(ink_logits)[0].cpu().numpy()
+            else:
+                probs = torch.softmax(ink_logits.float(), dim=1)[0].cpu().numpy()
+            acc[:, y:y + tile, x:x + tile] += probs * hw[None, :, :]
+            ws[y:y + tile, x:x + tile] += hw
+    return (acc / np.maximum(ws[None, :, :], 1e-6))[:, :H, :W]
 
 
 @torch.no_grad()
@@ -976,14 +1138,16 @@ def propagate_codes_ink_masked(
         return N
 
     # Nettoie les propagations antérieures uniquement si leur code n'a plus d'ancre OCR valide ou contredit la légende
+    # (préserve les attributions directes `couleur de la légende` tant qu'elles ne contredisent pas la légende calibrée)
     valid_anchor_codes = {c for c, _ in ocr_anchors.values()}
+    prop_src = "même couleur qu'une unité lue sur la carte"
     for pid, row in N.iterrows():
         p = int(pid)
         c = str(row.get("code", "") or "")
         src = str(row.get("source_nom", "") or "")
         if not c or src == PR.ANCHOR_SRC or p not in meds:
             continue
-        if c not in valid_anchor_codes:
+        if src == prop_src and c not in valid_anchor_codes:
             N.at[p, "code"] = ""
             N.at[p, "source_nom"] = "non identifiée"
         elif leg_lab_cal is not None and c in lidx:
@@ -1347,11 +1511,12 @@ def analyse_blocks(rgb, model, legend, reader, naming_pkl, ranker_pkl, water_pkl
             cx1 = W if ix == len(xs) - 1 else (x0 + B + xs[ix + 1]) // 2
             sub = np.ascontiguousarray(rgb[y0:y1, x0:x1])
             l, p = segment(model, sub, tta=tta)
-            words = read_text(sub, reader, allow=allow)
+            sep_p = infer_sep_probs(model, sub)
+            words = read_text(sub, reader, allow=allow, sep_probs=sep_p)
             if CODE_READER is not None and "code_lu" not in words:
                 words = reread_codes(sub, words, vocab=list(legend.index))
             N = name_polygons(sub, l, words, legend, naming_pkl, flt=(p > FAULT_THR).astype(np.uint8),
-                              ranker_pkl=ranker_pkl, resplit=RESPLIT_CONFLICTS)
+                              ranker_pkl=ranker_pkl, resplit=RESPLIT_CONFLICTS, sep_probs=sep_p)
             N = mark_water(sub, l, words, N, water_pkl)
             lg = np.where(l > 0, l + off, 0).astype(np.int32)
             N.index = N.index + off

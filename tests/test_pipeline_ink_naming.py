@@ -243,3 +243,103 @@ def test_propagate_codes_ink_masked_legend_veto_blocks_cascade_and_no_chaining()
     assert len(clusters) >= 2, f"Single-linkage chaining occurred: {clusters}"
 
 
+def test_code_reader_frame_crop_adds_clean_margin_and_brightens_dark_bg():
+    from PIL import Image
+    import code_reader as CR
+
+    # Dark green polygon background (80, 110, 80) with dark letter strokes (15, 15, 15)
+    arr = np.full((12, 24, 3), [80, 110, 80], dtype=np.uint8)
+    arr[2:10, 4:8] = [15, 15, 15]
+    im = Image.fromarray(arr)
+    framed = CR._frame_crop(im, margin_y=0.30, margin_x=0.40, normalize_dark_bg=True)
+    assert framed.height > im.height and framed.width > im.width
+    fa = np.asarray(framed)
+    # Border background should have been brightened toward ~220 while letter remains dark
+    assert float(fa[0, 0].mean()) > 160.0
+    assert float(fa.min()) < 60.0
+
+
+def test_swatch_image_preserves_black_hatching_and_dots():
+    from PIL import Image, ImageDraw
+    import swatch_match as SM
+
+    H, W = 44, 88
+    bg = (235, 220, 140)
+    im_flat = Image.new("RGB", (W, H), bg)
+    im_hatch = Image.new("RGB", (W, H), bg)
+    d = ImageDraw.Draw(im_hatch)
+    for x in range(-H, W + H, 8):
+        d.line([(x, 0), (x + H, H)], fill=(20, 20, 20), width=1)
+    # Draw centered black text block in both
+    tmask = np.zeros((H, W), dtype=bool)
+    tmask[14:30, 34:54] = True
+    a_flat = np.asarray(im_flat).copy()
+    a_hatch = np.asarray(im_hatch).copy()
+    a_flat[tmask] = (15, 15, 15)
+    a_hatch[tmask] = (15, 15, 15)
+
+    out_flat_auto = SM.swatch_image(a_flat)
+    out_hatch_auto = SM.swatch_image(a_hatch)
+    out_hatch_mask = SM.swatch_image(a_hatch, text_mask=tmask)
+    diff_auto = float(np.abs(out_flat_auto.astype(float) - out_hatch_auto.astype(float)).mean())
+    diff_mask = float(np.abs(out_flat_auto.astype(float) - out_hatch_mask.astype(float)).mean())
+    assert diff_auto > 10.0, f"Standalone swatch_image wiped hatching (diff={diff_auto:.2f})"
+    assert diff_mask > 10.0, f"Masked swatch_image wiped hatching (diff={diff_mask:.2f})"
+
+
+def test_leader_trace_detects_antialiased_leader_with_gap_and_rejects_passing_line():
+    import leader as LD
+
+    H, W = 128, 128
+    rgb = np.full((H, W, 3), [230, 225, 195], dtype=np.uint8)
+    inst = np.ones((H, W), dtype=np.int32)
+    # Small target polygon 2 on the right (x in 80..115, y in 40..75)
+    inst[40:75, 80:115] = 2
+    rgb[40:75, 80:115] = [180, 215, 175]
+    # Anti-aliased leader line (lum ~125, which old leader.py <100 completely missed!)
+    # Leaves a 3-px gap from text box [20..44, 48..60] and ends at (x=92, y=54) inside poly 2
+    rgb[54, 48:92] = [125, 125, 125]
+    # Passing topo line running straight through another interior box [20..44, 96..108] on BOTH sides
+    rgb[102, 4:120] = [90, 90, 90]
+
+    lum = rgb.astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+    reg = dict(rgb=rgb, inst=inst, lum=lum)
+
+    class _W:
+        def __init__(self, x0, y0, x1, y1):
+            self.x0, self.y0, self.x1, self.y1 = x0, y0, x1, y1
+
+    tips_leader = LD.trace(reg, _W(20, 48, 44, 60))
+    assert tips_leader, "Expected rebuilt leader.trace to detect anti-aliased leader with 3px gap"
+    assert any(int(inst[ty, tx]) == 2 for ty, tx, _ in tips_leader), f"Leader missed target poly 2: {tips_leader}"
+
+    tips_topo = LD.trace(reg, _W(20, 96, 44, 108))
+    assert not tips_topo, f"Expected passing topo line to be rejected, got {tips_topo}"
+
+
+def test_detect_text_from_sep_groups_baseline_glyphs_and_merges():
+    H, W = 128, 128
+    p_text = np.zeros((H, W), dtype=np.float32)
+    # Word 1: 3 adjacent glyphs ('J', '2', subscript 'a') on same baseline
+    p_text[20:32, 20:26] = 0.92
+    p_text[22:32, 28:34] = 0.88
+    p_text[26:34, 36:41] = 0.85
+    # Thin long leader stroke (should be rejected by low fill ratio)
+    for k in range(30):
+        p_text[70 + k, 20 + k] = 0.90
+
+    df = P.detect_text_from_sep(p_text)
+    assert len(df) == 1, f"Expected 1 grouped word box (and leader rejected), got {len(df)}: {df}"
+    row = df.iloc[0]
+    assert row.x0 <= 20 and row.x1 >= 41 and row.y0 <= 20 and row.y1 >= 34
+
+    # Merge deduplication check
+    extra = pd.DataFrame([
+        dict(text="", conf=0.9, cx=30.0, cy=27.0, x0=20.0, x1=41.0, y0=20.0, y1=34.0),  # duplicate
+        dict(text="", conf=0.9, cx=90.0, cy=90.0, x0=80.0, x1=100.0, y0=84.0, y1=96.0),  # new
+    ])
+    merged = P._merge_text_boxes(df, extra)
+    assert len(merged) == 2
+
+
+

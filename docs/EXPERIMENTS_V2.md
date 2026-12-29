@@ -854,4 +854,62 @@ GMNA, F1 au niveau du trait (squelettes, tolérance 2 px) : `v0.8` 0,70, `v2.2` 
 - **Vérification tests unitaires** : `45 passed, 1 skipped, 0 failed` sur toute la suite (`test_bugfixes.py`, `test_v2_model.py`, `test_pipeline_ink_naming.py`, `test_train_v23.py`, `test_map_renderer.py`, `test_rebuild_v4.py`), dont 3 nouveaux tests de non-régression Chantier 1.
 - **Limites restantes (prochains chantiers)** : le rappel OCR brut reste plafonné à `37,0 %` (et `0 %` sur `USGS-CO`, `21,2 %` sur `BRGM-50k-synth`) parce que `code_reader.pt` n'a pas été entraîné sur les codes internationaux (`-`, `/`, `_`, grec, petites boîtes, rotations) → **Chantier 2**. Les motifs noirs (hachures/pointillés) restent effacés par `swatch_image` (`< 110`) et `leader.py` reste à `2 %` de rappel → **Chantier 3**.
 
+---
+
+## 23. Chantiers 2 & 3 (Mode Recherche) — Architecture de nommage complète 100 % hors-ligne sans EasyOCR (2026-12-29)
+
+- **Contexte & objectif** : poursuivre la résolution complète du problème de nommage en mode recherche autonome (100 % hors-ligne, léger sur CPU, sans réentraînement GPU) en attaquant les 4 verrous restants : (1) rappel OCR faible, (2) dépendance lourde à EasyOCR, (3) effacement des motifs noirs dans `swatch_image`, (4) traits de rappel (`leader.py`) à `2–3 %`, puis valider l'ensemble de bout en bout à partir des seuls pixels RGB.
+- **Résultats bruts archivés** : `docs/results_naming_diag/bench_naming_v2_final.json` et `docs/results_naming_diag/bench_e2e_no_easyocr_coherent.json`.
+
+### 23.1 Découvertes expérimentales majeures
+1. **Décalage d'échelle entraînement/inférence dans `code_reader.pt` (cause n°1 du faible rappel OCR)** :
+   - L'inspection visuelle des crops en échec (`task-408`) a révélé d'abord que les boîtes coupées au bord dans `test-00000.parquet` (`x0 < 0` ou `y0 < 0` sans drapeau `cut`) faussaient l'ancien banc (tranches négatives Python `rgb[0:-6]`), et surtout que sur les vraies boîtes intérieures (`9–16 px` de haut), `render()` (`code_reader.py:102`) avait entraîné le CRNN avec des marges de `6–40 px` en largeur et `8–22 px` en hauteur (glyphes occupant ~`60 %` des `32 px`), alors qu'à l'inférence (`pad=3`) les lettres étaient étirées à `95–100 %` de la hauteur.
+   - **Correctif (`_frame_crop` + TTA 2 échelles dans `rix/code_reader.py`)** : encadrement synthétique propre couleur de fond (`margin_y=0,25 / margin_x=0,35` brut + `margin_y=0,38 / margin_x=0,48` avec éclaircissement doux des fonds sombres `< 190`), complété par la tolérance aux séparateurs (`-/_()`) dans le vocabulaire CTC (permet de lire `j1-2M`, `j4A-E` sans réentraînement).
+   - **Impact mesuré sur `480` boîtes intérieures non coupées (`6` sources) + `180` toponymes/pendages** :
+     - Exactitude brute : `43,8 %` (`pad=2` sans marge) / `57,1 %` (Chantier 1 `pad=3`) → **`79,8 %`** (**+22,7 pts**).
+     - Rappel sur codes acceptés (`conf ≥ 0,60`) : `26,9 %` → **`55,8 %`** (**×2,07** ; **`×7,2`** sur `USGS-NV` : `7,5 % → 53,8 %`).
+     - Précision sur codes acceptés : `94,2 %` → **`97,1 %`**.
+     - Faux positifs sur toponymes/pendages : `0,6 %` (`1/180`) → **`0,0 %` (`0/180`)**.
+2. **Détecteur de texte intégré à coût nul via le canal 4 (`text`) de `SeparatorV2` (`rix/pipeline.py:detect_text_from_sep`)** :
+   - Une dilatation globale naïve `(3, 7)` collait les mots voisins (`62,7 %` de rappel). Le regroupement de glyphes par **ligne de base compatible** (union-find horizontal tolérant indices/exposants + re-seuillage local des gros blocs fusionnés + rejet des traits fins allongés `fill < 0,18`) fait passer le rappel de détection à **`75,0 %`** sur `904` codes (`92,9 %` sur `BRGM-50k-synth`, `89,8 %` sur `USGS-AZ`, `82,3 %` sur `USGS-ID`), pour `48` boîtes/tuile et **0 octet de modèle supplémentaire**.
+   - Câblé dans `read_text` + `analyse_blocks` (`infer_sep_probs`) et `scripts/vectorize.py` (`--no-ocr` ou repli automatique si EasyOCR est absent) : RiX fonctionne désormais **100 % hors-ligne sans EasyOCR**, et complète EasyOCR (via `_merge_text_boxes`) quand celui-ci est installé.
+3. **Préservation des hachures/pointillés noirs dans `rix/swatch_match.py:swatch_image`** :
+   - L'ancien seuil `a.max(2) < 110` détruisait 100 % des motifs noirs (`pixel_diff = 0,00`, `swatch_enc.pt` top-1 = `1/4`).
+   - En effaçant uniquement `text_mask` (canal 4 de `SeparatorV2`) ou, en mode autonome, uniquement les composantes centrales non-bord de hauteur glyphe (`>= 24 %` de la case), les **poids existants `swatch_enc.pt`** passent immédiatement de **`1/4` (`25 %`) → `4/4` (`100 %`)** sur 4 unités de **même couleur jaune** (`plat`, `hachures diagonales`, `pointillés`, `lignes horizontales`), avec des similarités cosinus de **`0,895–0,941`** (autonome) et **`0,957–0,988`** (avec `text_mask`).
+4. **Reconstruction du traceur de traits de rappel (`rix/leader.py`)** :
+   - Diagnostic (`research_leaders.py`) : l'ancien `leader.py` ratait `97,3 %` des vrais traits de rappel (`d >= 6 px`) car il exigeait `lum < 100` (alors que les traits fins anti-aliasés ont une luminance médiane de `109`), `db <= 2,5 px` (alors que la marge typographique médiane est `3,0 px`, `p90 = 10 px`), et effaçait les pixels aux contacts.
+   - Nouveau `leader.py` (lancer de rayons polaires v4 en `scipy.ndimage` pur) : contraste local par fermeture morphologique `9×9`, suppression optionnelle des courbes topo pures (`SeparatorV2` canal 6), couronne de départ `[1,5 ; 6,0] px`, densité de trait continue (`>= 0,88`, `gap <= 1`), flancs propres (`<= 25 %`), vérification de terminaison réelle et d'asymétrie (rejette les courbes de niveau traversant la boîte).
+   - **Impact sur `150` vrais traits de rappel (`d >= 6 px`) + `150` contrôles intérieurs** :
+     - Ancien `leader.py` : `2,7 %` (`4/150`) touchent le bon polygone (`19,0 %` de précision quand un trait est trouvé) ; `9,3 %` (`14/150`) de FP intérieurs.
+     - Nouveau `leader.py` : **`22,0 %` (`33/150`, ×8,25)** touchent le bon polygone (**`75,0 %`** de précision quand un trait est trouvé, ×3,9) pour un taux de FP intérieurs quasi inchangé (`10,0 %`, `15/150`).
+5. **Bug critique attrapé en test de bout en bout (`propagate.py:166` + `pipeline.py:1148`)** :
+   - Lors du premier test complet sans EasyOCR (`task-531`), `BRGM-50k-synth` obtenait `80,7 %` de surface nommée à `99,3 %` de précision après `name_polygons` (`N0`), mais retombait à `25,5 %` après propagation !
+   - **Cause** : `propagate.py:166` effaçait systématiquement les polygones nommés par `couleur de la légende` dès que `prop_model` renvoyait `p < thr` (ce qui arrive mécaniquement pour toute unité sans ancre OCR sur la tuile !), et `pipeline.py:1148` effaçait tout code sans ancre OCR même lorsqu'il venait directement du ranker légende.
+   - **Correctif** : ne jamais effacer une attribution `couleur de la légende` par simple absence d'ancre OCR (seulement si elle contredit manifestement la légende calibrée `d_own > veto_de and gap > veto_gap`), et limiter le nettoyage d'ancres orphelines aux seules propagations (`même couleur qu'une unité lue sur la carte`).
+   - **Gain immédiat en bout en bout sans EasyOCR** : `BRGM-50k-synth` bondit de `25,5 %` → **`81,2 %`** de surface juste (`99,0 %` de précision !), `USGS-ID` de `61,9 %` → **`73,0 %`** (`94,6 %` de précision), `USGS-AZ` de `57,4 %` → **`70,6 %`** (`82,4 %` de précision).
+
+### 23.2 Tableau récapitulatif global — Bout en bout 100 % hors-ligne (`reader=None`, ZERO EasyOCR)
+
+#### A. Lecteur de codes `code_reader.py` (`480` boîtes intérieures non coupées + `180` toponymes)
+| Source (`n=80` chacune) | Exactitude brute | Précision acceptée (`≥0,60`) | Rappel accepté | Faux positifs toponymes (`n=30`) |
+|---|---:|---:|---:|---:|
+| `USGS-AZ` | **`95,0 %`** | **`98,4 %`** | **`78,8 %`** | **`0`** |
+| `USGS-CA` | **`85,0 %`** | **`100,0 %`** | **`55,0 %`** | **`0`** |
+| `USGS-ID` | **`82,5 %`** | **`96,1 %`** | **`61,2 %`** | **`0`** |
+| `USGS-UT` | **`81,2 %`** | **`100,0 %`** | **`61,2 %`** | **`0`** |
+| `USGS-NV` | **`77,5 %`** | **`93,5 %`** | **`53,8 %`** | **`0`** |
+| `BRGM-50k-synth` | **`57,5 %`** | **`90,9 %`** | **`25,0 %`** | **`0`** |
+| **TOTAL (`480` codes / `180` toponymes)** | **`79,8 %`** | **`97,1 %`** | **`55,8 %`** | **`0,0 %` (`0/180`)** |
+
+#### B. Chaîne complète de bout en bout à partir des seuls pixels RGB (`reader=None`, ZERO EasyOCR, 10 tuiles par série, légende bruitée ±1,5 ΔE)
+| Série | Précision `N0` OCR (`SepV2 + code_reader`) | Précision `N0` Légende | Surface nommée finale | **Précision surface finale** | **Surface totale juste** | Précision polygones finale |
+|---|---:|---:|---:|---:|---:|---:|
+| `BRGM-50k-synth` | `99,8 %` | `99,2 %` | `82,0 %` | **`99,0 %`** | **`81,2 %`** | **`96,7 %`** |
+| `USGS-ID` | `97,0 %` | `91,1 %` | `77,1 %` | **`94,6 %`** | **`73,0 %`** | **`76,9 %`** |
+| `USGS-AZ` | `95,1 %` | `98,7 %` | `85,7 %` | **`82,4 %`** | **`70,6 %`** | **`76,1 %`** |
+
+- **Tests unitaires complets** : `49 passed, 1 skipped, 0 failed` (dont 4 nouveaux tests de non-régression Chantiers 2 & 3 dans `tests/test_pipeline_ink_naming.py`).
+- **Seule limite résiduelle (pour un futur réentraînement GPU optionnel)** : les cartes à typographie italique/serif serrée ou caractères grecs/indices lourds (`BRGM` à `57,5 %` exact, `USGS-CO` italique) bénéficieront d'un réentraînement de `code_reader.pt` (8 Mo) sur les 11 polices embarquées dans `dataset/fonts/` (indices, tirets, italiques, petites tailles `9–18 px`). Tout le reste de la chaîne (détection texte, calibration affine, motifs noirs, traits de rappel, propagation sécurisée) est désormais opérationnel et validé hors-ligne.
+
+
 

@@ -70,11 +70,70 @@ class Enc(nn.Module):
         return Fn.normalize(self.h(torch.cat([z, mu, sd], 1)), dim=1)
 
 
-def swatch_image(crop):
-    """Case de légende -> image normalisée (code imprimé effacé), PH x PW."""
-    a = np.asarray(crop).copy(); dark = a.max(2) < 110
-    if (~dark).any():
-        a[ndi.binary_dilation(dark, iterations=2)] = np.median(a[~dark], 0)
+def swatch_image(crop, text_mask=None):
+    """Case de légende -> image normalisée PH x PW en préservant les motifs/hachures noirs.
+
+    - Si `text_mask` (ex. canal `text` de `SeparatorV2`) est fourni, efface uniquement les pixels de texte.
+    - Sinon (mode autonome), identifie et efface uniquement les composantes sombres compactes situées dans la
+      zone centrale du code, sans détruire les hachures touchant les bords ni les pointillés fins périodiques.
+    """
+    a = np.asarray(crop).copy()
+    if a.ndim == 2:
+        a = np.repeat(a[..., None], 3, axis=2)
+    H, W = a.shape[:2]
+    if H < 2 or W < 2:
+        return np.asarray(Image.fromarray(a.astype(np.uint8)).resize((PW, PH), Image.BILINEAR))
+
+    if text_mask is not None:
+        m = np.asarray(text_mask, dtype=bool)
+        if m.shape != (H, W):
+            m = np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize((W, H), Image.NEAREST)) > 127
+        erase = ndi.binary_dilation(m, iterations=1)
+        bg_mask = ~erase
+        if bg_mask.any():
+            px = a[bg_mask]
+            lum = px.mean(axis=1)
+            bright = px[lum >= np.percentile(lum, 50)]
+            a[erase] = np.median(bright if len(bright) else px, axis=0)
+        return np.asarray(Image.fromarray(a.astype(np.uint8)).resize((PW, PH), Image.BILINEAR))
+
+    lum = a.astype(np.float32).mean(axis=2)
+    k = max(7, (min(H, W) // 3) | 1)
+    bg_est = ndi.grey_closing(lum, size=(k, k))
+    dark = (a.max(axis=2) < 110) | ((bg_est - lum) > 45.0)
+    if not dark.any() or dark.all():
+        return np.asarray(Image.fromarray(a.astype(np.uint8)).resize((PW, PH), Image.BILINEAR))
+
+    lbl, n = ndi.label(dark, structure=np.ones((3, 3), dtype=np.int8))
+    objs = ndi.find_objects(lbl)
+    erase = np.zeros((H, W), dtype=bool)
+    min_char_h = max(6, int(0.24 * H))
+    max_dot_area = max(12, int(0.008 * H * W))
+    for idx, sl in enumerate(objs, 1):
+        if sl is None:
+            continue
+        y0, y1 = sl[0].start, sl[0].stop
+        x0, x1 = sl[1].start, sl[1].stop
+        h, w = y1 - y0, x1 - x0
+        touches_border = (x0 <= 1) or (y0 <= 1) or (x1 >= W - 1) or (y1 >= H - 1)
+        if touches_border:
+            continue
+        comp = lbl[sl] == idx
+        area = int(comp.sum())
+        if h < min_char_h and area <= max_dot_area:
+            continue
+        cy = 0.5 * (y0 + y1)
+        cx = 0.5 * (x0 + x1)
+        if (0.15 * H <= cy <= 0.85 * H) and (0.12 * W <= cx <= 0.88 * W) and h >= min_char_h:
+            erase[sl] |= comp
+
+    if erase.any():
+        erase_d = ndi.binary_dilation(erase, iterations=1)
+        bg_mask = ~dark & ~erase_d
+        if not bg_mask.any():
+            bg_mask = ~erase_d
+        if bg_mask.any():
+            a[erase_d] = np.median(a[bg_mask], axis=0)
     return np.asarray(Image.fromarray(a.astype(np.uint8)).resize((PW, PH), Image.BILINEAR))
 
 

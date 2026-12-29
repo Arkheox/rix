@@ -164,8 +164,14 @@ def propagate(P, F, model, thr=None, legend_feats=None, clean=True, veto_de=24.0
             P.at[j, "code"] = r.c1; P.at[j, "source_nom"] = "même couleur qu'une unité lue sur la carte"
             P.at[j, "confiance"] = round(float(r.p), 2)
         elif P.source_nom.values[r.i] == "couleur de la légende" and r.p < thr:
-            j = P.index[r.i]
-            P.at[j, "code"] = ""; P.at[j, "source_nom"] = "non identifiée – suggestion probable"
+            # Ne supprime une attribution légende que si elle contredit manifestement la légende calibrée
+            if leg_lab_cal is not None and P.code.values[r.i] in lidx:
+                dists = np.linalg.norm(leg_lab_cal - F[r.i, :3][None, :], axis=1)
+                d_own = float(dists[lidx[P.code.values[r.i]]])
+                d_min = float(dists.min())
+                if d_own > veto_de and (d_own - d_min) > veto_gap:
+                    j = P.index[r.i]
+                    P.at[j, "code"] = ""; P.at[j, "source_nom"] = "non identifiée – suggestion probable"
     return P
 
 
