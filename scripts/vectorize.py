@@ -78,8 +78,9 @@ if __name__ == "__main__":
     ap.add_argument("--assets", default=None, help="folder with the model files (default: download from Hugging Face)")
     ap.add_argument("--tta", action="store_true", help="average over 4 flips (slower, not better on average)")
     ap.add_argument("--lang", default="en", choices=["en", "fr"], help="language of layer / column names and values (default: en)")
+    ap.add_argument("--no-ocr", action="store_true", help="do not load EasyOCR; detect text offline via SeparatorV2 + code_reader")
     a = ap.parse_args()
-    import easyocr, torch
+    import torch
     A = rix.fetch_assets(a.assets)
     with rasterio.open(a.raster) as s:
         rgb = read_rgb(s); tr, crs = s.transform, s.crs
@@ -105,7 +106,13 @@ if __name__ == "__main__":
     print(f"map {rgb.shape[1]}×{rgb.shape[0]} px | legend: {len(legend)} units")
     use_gpu = torch.cuda.is_available() and os.environ.get("RIX_DEVICE", "auto") != "cpu"
     model = PL.load_model(A["weights"], device="cuda" if use_gpu else "cpu")
-    reader = easyocr.Reader(["en"], gpu=use_gpu, verbose=False)
+    reader = None
+    if not a.no_ocr:
+        try:
+            import easyocr
+            reader = easyocr.Reader(["en"], gpu=use_gpu, verbose=False)
+        except ImportError:
+            print("easyocr not installed -> using built-in SeparatorV2 + code_reader offline mode")
     P, F, lab, pf = PL.run(rgb, tr, crs, model, legend, reader, A["naming"], a.out, tta=a.tta,
                            ranker_pkl=A["ranker"], water_pkl=A["water"], prop_pkl=A["propagation"], lang=a.lang)
     n = P.code.ne("").sum()

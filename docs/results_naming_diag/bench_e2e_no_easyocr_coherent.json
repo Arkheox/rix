@@ -1,0 +1,38 @@
+{
+  "USGS-AZ": {
+    "words": 296,
+    "sure": 112,
+    "n_polys": 531,
+    "n0_ocr_prec": 95.1,
+    "n0_leg_prec": 98.7,
+    "final_area_named": 85.7,
+    "final_area_prec": 82.4,
+    "final_area_correct": 70.6,
+    "final_poly_prec": 76.1,
+    "final_poly_correct": 61.2
+  },
+  "USGS-ID": {
+    "words": 283,
+    "sure": 81,
+    "n_polys": 527,
+    "n0_ocr_prec": 97.0,
+    "n0_leg_prec": 91.1,
+    "final_area_named": 77.1,
+    "final_area_prec": 94.6,
+    "final_area_correct": 73.0,
+    "final_poly_prec": 76.9,
+    "final_poly_correct": 51.0
+  },
+  "BRGM-50k-synth": {
+    "words": 346,
+    "sure": 42,
+    "n_polys": 557,
+    "n0_ocr_prec": 99.8,
+    "n0_leg_prec": 99.2,
+    "final_area_named": 82.0,
+    "final_area_prec": 99.0,
+    "final_area_correct": 81.2,
+    "final_poly_prec": 96.7,
+    "final_poly_correct": 67.9
+  }
+}

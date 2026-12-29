@@ -1,0 +1,147 @@
+{
+  "date_utc": "2026-12-29T11:16:08Z",
+  "axis_1_code_reader_interior": {
+    "n_unit_boxes": 480,
+    "exact_pct": 79.8,
+    "accepted_pct": 57.5,
+    "precision_accepted_pct": 97.1,
+    "recall_accepted_pct": 55.8,
+    "toponym_boxes": 180,
+    "toponym_fp_pct": 0.0,
+    "toponym_fp_count": 0,
+    "per_source": {
+      "BRGM-50k-synth": {
+        "n": 80,
+        "exact_pct": 57.5,
+        "prec_pct": 90.9,
+        "rec_pct": 25.0,
+        "topo_fp": 0
+      },
+      "USGS-AZ": {
+        "n": 80,
+        "exact_pct": 95.0,
+        "prec_pct": 98.4,
+        "rec_pct": 78.8,
+        "topo_fp": 0
+      },
+      "USGS-CA": {
+        "n": 80,
+        "exact_pct": 85.0,
+        "prec_pct": 100.0,
+        "rec_pct": 55.0,
+        "topo_fp": 0
+      },
+      "USGS-ID": {
+        "n": 80,
+        "exact_pct": 82.5,
+        "prec_pct": 96.1,
+        "rec_pct": 61.2,
+        "topo_fp": 0
+      },
+      "USGS-NV": {
+        "n": 80,
+        "exact_pct": 77.5,
+        "prec_pct": 93.5,
+        "rec_pct": 53.8,
+        "topo_fp": 0
+      },
+      "USGS-UT": {
+        "n": 80,
+        "exact_pct": 81.2,
+        "prec_pct": 100.0,
+        "rec_pct": 61.2,
+        "topo_fp": 0
+      }
+    }
+  },
+  "axis_2_e2e_no_easyocr_full_pipeline": {
+    "USGS-AZ": {
+      "n_eval_polys": 762,
+      "n_legend_codes": 33,
+      "n_sep_words_detected": 347,
+      "n_sure_code_reads": 130,
+      "after_ocr_and_ranker": {
+        "area_named": 10.9,
+        "area_prec": 80.2,
+        "area_correct": 8.7,
+        "poly_prec": 66.1,
+        "poly_correct": 5.4
+      },
+      "after_full_propagation": {
+        "area_named": 28.9,
+        "area_prec": 65.7,
+        "area_correct": 19.0,
+        "poly_prec": 44.9,
+        "poly_correct": 13.9
+      }
+    },
+    "USGS-ID": {
+      "n_eval_polys": 663,
+      "n_legend_codes": 18,
+      "n_sep_words_detected": 360,
+      "n_sure_code_reads": 96,
+      "after_ocr_and_ranker": {
+        "area_named": 23.6,
+        "area_prec": 35.9,
+        "area_correct": 8.5,
+        "poly_prec": 57.4,
+        "poly_correct": 4.1
+      },
+      "after_full_propagation": {
+        "area_named": 44.3,
+        "area_prec": 50.0,
+        "area_correct": 22.2,
+        "poly_prec": 45.6,
+        "poly_correct": 17.0
+      }
+    },
+    "BRGM-50k-synth": {
+      "n_eval_polys": 483,
+      "n_legend_codes": 59,
+      "n_sep_words_detected": 460,
+      "n_sure_code_reads": 46,
+      "after_ocr_and_ranker": {
+        "area_named": 1.7,
+        "area_prec": 43.5,
+        "area_correct": 0.7,
+        "poly_prec": 42.9,
+        "poly_correct": 0.6
+      },
+      "after_full_propagation": {
+        "area_named": 7.8,
+        "area_prec": 42.3,
+        "area_correct": 3.3,
+        "poly_prec": 36.4,
+        "poly_correct": 2.5
+      }
+    }
+  },
+  "axis_5_swatch_patterns": {
+    "standalone_no_mask": {
+      "top1": "4/4",
+      "diag_cos": [
+        1.0,
+        0.923,
+        0.895,
+        0.941
+      ]
+    },
+    "with_sep_text_mask": {
+      "top1": "4/4",
+      "diag_cos": [
+        1.0,
+        0.988,
+        0.957,
+        0.985
+      ]
+    }
+  },
+  "axis_6_leaders": {
+    "n_true_leaders": 150,
+    "found_pct": 29.3,
+    "hit_target_pct": 22.0,
+    "hit_precision_when_found_pct": 75.0,
+    "interior_fp_pct": 10.0
+  },
+  "elapsed_s": 187.5
+}

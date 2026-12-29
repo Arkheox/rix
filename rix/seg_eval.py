@@ -79,7 +79,7 @@ def metrics(pred, pf, inst, flt, fthr=0.5):
                  t_ok=ok[a < 200].sum(), t_n=(a < 200).sum(), surf_ok=(a * ok).sum(), surf_n=a.sum())
     pb, gb = pf > fthr, flt > 0
     gd, pd_ = ndi.binary_dilation(gb, iterations=2), ndi.binary_dilation(pb, iterations=2)
-    r.update(tp=int((pb & gd).sum()), fp=int((pb & ~gd).sum()), fn=int((gb & ~pd_).sum()))
+    r.update(tp=int((pb & gd).sum()), tp_gt=int((gb & pd_).sum()), fp=int((pb & ~gd).sum()), fn=int((gb & ~pd_).sum()))
     return r
 
 
@@ -117,7 +117,16 @@ def run_one(args):
 
 
 def summarize(d):
-    f1 = 2 * d.tp.sum() / max(2 * d.tp.sum() + d.fp.sum() + d.fn.sum(), 1) if (d.tp.sum() + d.fn.sum()) > 0 else np.nan
+    tp_p = float(d.tp.sum())
+    tp_g = float(d.tp_gt.sum()) if "tp_gt" in d else tp_p
+    fp = float(d.fp.sum())
+    fn = float(d.fn.sum())
+    if (tp_g + fn) > 0:
+        prec = tp_p / max(tp_p + fp, 1.0)
+        rec = tp_g / max(tp_g + fn, 1.0)
+        f1 = 2.0 * prec * rec / max(prec + rec, 1e-9)
+    else:
+        f1 = np.nan
     return pd.Series(dict(tuiles=len(d), ARAND=d.ARAND.mean(), bord_F=d.bF.mean(),
                           petites=d.s_ok.sum() / max(d.s_n.sum(), 1), p40_200=d.t_ok.sum() / max(d.t_n.sum(), 1),
                           grandes=d.b_ok.sum() / max(d.b_n.sum(), 1), surface=d.surf_ok.sum() / max(d.surf_n.sum(), 1), F1_failles=f1))

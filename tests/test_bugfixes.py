@@ -92,7 +92,7 @@ class TestSyntaxAndStructure(unittest.TestCase):
             "absorb_slivers(rgb, lab, N",
             '"length_km"',
             '"undetermined"',
-            "words = reread_codes(sub, words)",
+            "words = reread_codes(sub, words",
             "def _geom_areas_km2(",
             "def _geom_lengths_km(",
         ):

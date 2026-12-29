@@ -285,13 +285,21 @@ class V3ParquetDataset(Dataset):
         )
 
 
+def _fault_f1_symmetric(tp_p, tp_g, fp, fn):
+    if (tp_g + fn) <= 0:
+        return np.nan
+    prec = tp_p / max(tp_p + fp, 1.0)
+    rec = tp_g / max(tp_g + fn, 1.0)
+    return 2.0 * prec * rec / max(prec + rec, 1e-9)
+
+
 def _summarize_records(df, suffix=""):
-    f1 = 2 * df.tp.sum() / max(2 * df.tp.sum() + df.fp.sum() + df.fn.sum(), 1) if (df.tp.sum() + df.fn.sum()) > 0 else np.nan
-    f1_50 = (
-        2 * df.tp50.sum() / max(2 * df.tp50.sum() + df.fp50.sum() + df.fn50.sum(), 1)
-        if (df.tp50.sum() + df.fn50.sum()) > 0
-        else np.nan
-    )
+    tp_p = float(df.tp.sum())
+    tp_g = float(df.tp_gt.sum()) if "tp_gt" in df else tp_p
+    f1 = _fault_f1_symmetric(tp_p, tp_g, float(df.fp.sum()), float(df.fn.sum()))
+    tp50_p = float(df.tp50.sum())
+    tp50_g = float(df.tp50_gt.sum()) if "tp50_gt" in df else tp50_p
+    f1_50 = _fault_f1_symmetric(tp50_p, tp50_g, float(df.fp50.sum()), float(df.fn50.sum()))
     out = dict(
         tuiles=int(len(df)),
         ARAND=float(df.ARAND.mean()),
@@ -325,7 +333,15 @@ def evaluate_v3(model, rows, device, xform=None, min_size=20, fthr=0.3):
         pred = SE.mws(aff, min_size=min_size)
         m = SE.metrics(pred, pf, inst, flt, fthr=fthr)
         m50 = SE.metrics(pred, pf, inst, flt, fthr=0.5)
-        m.update(tp50=m50["tp"], fp50=m50["fp"], fn50=m50["fn"], source=r["source"], kind=r["kind"], continent=r["continent"])
+        m.update(
+            tp50=m50["tp"],
+            tp50_gt=m50.get("tp_gt", m50["tp"]),
+            fp50=m50["fp"],
+            fn50=m50["fn"],
+            source=r["source"],
+            kind=r["kind"],
+            continent=r["continent"],
+        )
         recs.append(m)
     return pd.DataFrame(recs)
 

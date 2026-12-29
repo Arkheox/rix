@@ -1,0 +1,131 @@
+{
+  "tag": "baseline",
+  "date_utc": "2026-12-29T09:08:23Z",
+  "bench_1_code_reader": {
+    "has_vocab_ctc": false,
+    "total_unit_boxes": 560,
+    "exact_all_pct": 17.3,
+    "accepted_at_conf_pct": 99.5,
+    "precision_accepted_pct": 17.4,
+    "recall_accepted_pct": 17.3,
+    "toponym_boxes": 208,
+    "toponym_false_positive_pct": 2.9,
+    "per_source": {
+      "BRGM-50k-synth": {
+        "n_u": 80,
+        "exact_all_pct": 7.5,
+        "accepted_at_conf_pct": 100.0,
+        "precision_accepted_pct": 7.5,
+        "recall_accepted_pct": 7.5,
+        "toponym_fp_pct": 3.3
+      },
+      "USGS-AZ": {
+        "n_u": 80,
+        "exact_all_pct": 41.2,
+        "accepted_at_conf_pct": 98.8,
+        "precision_accepted_pct": 41.8,
+        "recall_accepted_pct": 41.2,
+        "toponym_fp_pct": 10.0
+      },
+      "USGS-CA": {
+        "n_u": 80,
+        "exact_all_pct": 21.2,
+        "accepted_at_conf_pct": 98.8,
+        "precision_accepted_pct": 21.5,
+        "recall_accepted_pct": 21.2,
+        "toponym_fp_pct": 3.3
+      },
+      "USGS-CO": {
+        "n_u": 80,
+        "exact_all_pct": 0.0,
+        "accepted_at_conf_pct": 100.0,
+        "precision_accepted_pct": 0.0,
+        "recall_accepted_pct": 0.0,
+        "toponym_fp_pct": 0.0
+      },
+      "USGS-ID": {
+        "n_u": 80,
+        "exact_all_pct": 28.8,
+        "accepted_at_conf_pct": 100.0,
+        "precision_accepted_pct": 28.8,
+        "recall_accepted_pct": 28.8,
+        "toponym_fp_pct": 0.0
+      },
+      "USGS-NV": {
+        "n_u": 80,
+        "exact_all_pct": 6.2,
+        "accepted_at_conf_pct": 100.0,
+        "precision_accepted_pct": 6.2,
+        "recall_accepted_pct": 6.2,
+        "toponym_fp_pct": 3.6
+      },
+      "USGS-UT": {
+        "n_u": 80,
+        "exact_all_pct": 16.2,
+        "accepted_at_conf_pct": 98.8,
+        "precision_accepted_pct": 16.5,
+        "recall_accepted_pct": 16.2,
+        "toponym_fp_pct": 0.0
+      }
+    }
+  },
+  "bench_2_calibration": {
+    "additive_shift_top1_pct": 87.4,
+    "affine_shift_clean_anchors_top1_pct": 67.6,
+    "affine_shift_20pct_corrupted_anchors_top1_pct": 61.6
+  },
+  "bench_3_brgm_real_propagation": {
+    "n_real_brgm_tiles": 40,
+    "n_legend_codes_disjoint_tiles": 66,
+    "n_eval_polys": 518,
+    "n_injected_ocr_errors": 18,
+    "step0_before_propagation": {
+      "area_named_pct": 22.4,
+      "area_precision_pct": 89.5,
+      "area_correct_total_pct": 20.1,
+      "poly_named_pct": 27.8,
+      "poly_precision_pct": 87.5,
+      "poly_correct_total_pct": 24.3
+    },
+    "step1_after_prop_model": {
+      "area_named_pct": 41.6,
+      "area_precision_pct": 88.5,
+      "area_correct_total_pct": 36.8,
+      "poly_named_pct": 38.6,
+      "poly_precision_pct": 87.5,
+      "poly_correct_total_pct": 33.8
+    },
+    "step2_after_ink_masked_prop": {
+      "area_named_pct": 78.3,
+      "area_precision_pct": 77.6,
+      "area_correct_total_pct": 60.7,
+      "poly_named_pct": 68.7,
+      "poly_precision_pct": 73.6,
+      "poly_correct_total_pct": 50.6
+    }
+  },
+  "bench_4_cascade_q_bug": [
+    {
+      "n_correct_j2_anchors": 0,
+      "named": "27/30",
+      "precision_pct": 92.6,
+      "recall_correct_pct": 83.3,
+      "j2_contaminated_as_Q": 2
+    },
+    {
+      "n_correct_j2_anchors": 1,
+      "named": "30/30",
+      "precision_pct": 96.7,
+      "recall_correct_pct": 96.7,
+      "j2_contaminated_as_Q": 1
+    },
+    {
+      "n_correct_j2_anchors": 2,
+      "named": "30/30",
+      "precision_pct": 96.7,
+      "recall_correct_pct": 96.7,
+      "j2_contaminated_as_Q": 1
+    }
+  ],
+  "elapsed_s": 74.3
+}
