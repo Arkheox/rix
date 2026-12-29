@@ -712,10 +712,18 @@ def infer_ink_prob(model, rgb, tile=512, stride=384):
         for x in pos(Wp):
             im = img[y:y + tile, x:x + tile]
             t = torch.from_numpy(np.ascontiguousarray(im).transpose(2, 0, 1))[None].to(dev)
-            with torch.autocast(dev.type, enabled=(dev.type == "cuda")):
-                _, ink_logits = sep(t.float() / 255.0)
+            with torch.autocast(dev.type, enabled=False):
+                _, ink_logits = sep(t)
             # Canaux 1..6 = toute encre (contacts, failles, textes, topo, hachures)
-            p_ink = torch.sigmoid(ink_logits.float())[0, 1:].max(dim=0).values.cpu().numpy()
+            if hasattr(sep, "ink_probs"):
+                probs = sep.ink_probs(ink_logits)[0]
+                p_ink = (
+                    probs[1:].max(dim=0).values.cpu().numpy()
+                    if getattr(sep, "multi_label", True)
+                    else (1.0 - probs[0]).cpu().numpy()
+                )
+            else:
+                p_ink = (1.0 - torch.softmax(ink_logits.float(), dim=1)[0, 0]).cpu().numpy()
             acc[y:y + tile, x:x + tile] += p_ink * hw
             ws[y:y + tile, x:x + tile] += hw
     return (acc / np.maximum(ws, 1e-6))[:H, :W]
@@ -1031,7 +1039,7 @@ def analyse_blocks(rgb, model, legend, reader, naming_pkl, ranker_pkl, water_pkl
             words = read_text(sub, reader, allow=allow)
             if CODE_READER is not None and "code_lu" not in words:
                 words = reread_codes(sub, words)
-            N = name_polygons(sub, l, words, legend, naming_pkl, flt=(p > 0.5).astype(np.uint8),
+            N = name_polygons(sub, l, words, legend, naming_pkl, flt=(p > FAULT_THR).astype(np.uint8),
                               ranker_pkl=ranker_pkl, resplit=RESPLIT_CONFLICTS)
             N = mark_water(sub, l, words, N, water_pkl)
             lg = np.where(l > 0, l + off, 0).astype(np.int32)

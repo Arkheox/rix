@@ -693,3 +693,85 @@ GMNA, F1 au niveau du trait (squelettes, tolérance 2 px) : `v0.8` 0,70, `v2.2` 
 - **Correction à essayer, sans réentraînement** : avant de recopier un nom, vérifier que la couleur du polygone correspond à celle de la légende.
 
 À compléter : nom de la carte, script et réglages utilisés, sous-version exacte du modèle, date du calcul. À refaire ensuite sur plusieurs cartes, avec une vraie légende imprimée.
+
+---
+
+## 21. Étape 0 (correctifs critiques) & Autopsie quantitative complète du nommage — 29 décembre 2026
+
+### 21.1 Sauvegarde Git & Correctifs Étape 0 (sur branche `dev`)
+- **Sauvegarde demandée** : état de départ (`15829f8`) figé sur la branche locale **`second`** (non modifiée), suite du travail sur **`dev`**.
+- **3 bugs critiques corrigés et verrouillés par tests unitaires** (`42 passed, 1 skipped` sur `tests/test_bugfixes.py`, `test_v2_model.py`, `test_pipeline_ink_naming.py`, `test_train_v23.py`, `test_map_renderer.py`, `test_rebuild_v4.py`) :
+  1. **Double division `/ 255.0` dans [`rix/pipeline.py`](../rix/pipeline.py) (`infer_ink_prob`)** : `sep(t.float() / 255.0)` envoyait une image divisée par `65 025` (quasi noire `0.003`) à `SeparatorV2.forward` qui divise déjà par `255.0` → corrigé en `sep(t)` hors autocast, avec gestion propre `sep.ink_probs` (sigmoid v2 / softmax v0.8).
+  2. **Seuil failles incohérent passé au nommage dans [`rix/pipeline.py`](../rix/pipeline.py) (`analyse_blocks`)** : `flt=(p > 0.5)` remplacé par `flt=(p > FAULT_THR)` (`0.20`), aligné sur la calibration v2.3 pour éviter que les failles réelles ne soient prises pour des traits de rappel.
+  3. **Biais d’épaisseur du F1 failles dans [`rix/seg_eval.py`](../rix/seg_eval.py) et [`training/run_gpu_proof_v21.py`](../training/run_gpu_proof_v21.py)** : ajout de `tp_gt = (gb & pd_).sum()` dans `metrics()` et calcul séparé de `P = tp_pred / (tp_pred + fp)` et `R = tp_gt / (tp_gt + fn)` dans `summarize()`, empêchant les traits épais de gonfler artificiellement le F1. *(Note : les scores historiques §§1–18 conservent l’ancienne formule ; toute nouvelle évaluation utilise la formule symétrique.)*
+
+### 21.2 Banc de diagnostic nommage (7 expériences reproductibles, 0 \$ GPU)
+- **Données & modèles réels utilisés** : examen gelé `test-00000.parquet` (`367` tuiles : `80` vrais scans `BRGM-50k` avec `units`, `30` vrais scans `GMNA`, `100` `BRGM-50k-synth` + `125` `USGS` avec boîtes de texte exactes `texts`) + artefacts de production (`v2.2-proof/best_fp16.pt` partageant `SeparatorV2`, `code_reader.pt`, `swatch_enc.pt`, `naming_model.pkl`, `legend_ranker_sw.pkl`, `prop_model.pkl`, `water_model.pkl`).
+- **Résultats bruts archivés** : [`docs/results_naming_diag/`](results_naming_diag/).
+
+#### Expérience 1 — Mesure réelle du bug `infer_ink_prob` (`/ 255` en double)
+| Mesure (`16` vrais scans BRGM+GMNA ; `1 148` polygones synthétiques) | Avant fix (`sep(t/255)`) | **Après fix (`sep(t)`)** | Gain |
+|---|---:|---:|---|
+| `ink_prob` moyen sur encre sombre (`L* < 35`) | `0,8533` | **`0,8968`** | — |
+| `ink_prob` moyen sur fond clair (`L* > 65`) | `0,8485` | **`0,1795`** | `-0,6690` |
+| **Séparation signal / fond (`sombre - clair`)** | **`0,0048`** *(bruit pur)* | **`0,7174`** | **×149** |
+| Erreur chromatique moyenne `ΔE` vs vraie plaque (`raw_median = 16,50`) | `13,014` | **`11,086`** | `-1,93 ΔE` (`-5,41` vs brut) |
+
+#### Expérience 2 — Audit des 5 classifieurs `.pkl` de production
+- **`prop_model.pkl`** (`12` features, seuil `thr = 0,70`) : `uses_legend_features = False` → **aucun des deux étages de propagation (`propagate_codes` et `propagate_codes_ink_masked`) ne vérifie la cohérence avec la légende**.
+- **`legend_ranker_sw.pkl`** (`25` features, `sure = 0,80`) : dépend de `sw_sim / sw_rank / sw_gap` issus de `swatch_enc.pt` (entraîné uniquement sur GMNA Nord).
+
+#### Expérience 3 & 3b — Double découverte critique sur `code_reader.pt` (cause n°1 des erreurs)
+1. **Bug de confiance caché dans [`rix/code_reader.py`](../rix/code_reader.py) (ligne 177)** : `p = lg.softmax(-1).max(-1).values.mean(1)` moyenne sur les `48` pas de temps CTC **y compris les ~40 pas de remplissage blanc à droite** (`blank = 0` à `99,9 %`).
+   - Mesuré sur `100` vraies boîtes (`20` exactes, `80` fausses) :
+     - **Ancienne confiance** : sur les **erreurs**, moyenne **`0,9773`**, minimum **`0,9328`**, **`100,0 %` ≥ `READ_CONF = 0,60`** → le filtre `READ_CONF` ne rejette **0 %** des hallucinations et `code_reader` écrase EasyOCR avec priorité maximale (`q = 1,0`).
+     - **Confiance corrigée (min prob sur les pas non-blancs dans la largeur utile du crop)** : médiane **`0,824`** sur les bonnes lectures vs **`0,463`** sur les erreurs → rejette immédiatement **`68,8 %`** des hallucinations (et **`100 %`** sur `USGS-CO`, où toutes les erreurs tombent entre `0,119` et `0,408`) sans ré-entraînement.
+2. **Performance brute vs décodage CTC contraint au dictionnaire de la légende (0 ré-entraînement, `560` vraies boîtes `k="u"`, 7 sources)** :
+
+| Source (`80` boîtes / source) | Taille vocab | `%` hors alphabet `CHARS` | Exact brut | Exact `+ to_codes` | Hallucinations `conf ≥ 0,60` | **CTC contraint légende (0 ré-entraînement)** |
+|---|---:|---:|---:|---:|---:|---:|
+| `BRGM-50k-synth` | 129 | `10,0 %` | `3,8 %` | `7,5 %` | `92,5 %` | **`33,8 %`** *(×8,9 ; `37,5 %` dans alphabet)* |
+| `USGS-AZ` | 35 | `0,0 %` | `36,2 %` | `41,2 %` | `58,8 %` | **`62,5 %`** *(+26,3 pts)* |
+| `USGS-CA` | 39 | `2,5 %` | `17,5 %` | `21,2 %` | `78,8 %` | **`51,2 %`** *(×2,9)* |
+| `USGS-CO` | 44 | `12,5 %` | `0,0 %` | `0,0 %` | `100,0 %` | `1,2 %` *(petites boîtes `11–18 px`, symboles `@`)* |
+| `USGS-ID` | 21 | `0,0 %` | `21,2 %` | `28,8 %` | `71,2 %` | **`67,5 %`** *(×3,2)* |
+| `USGS-NV` | 49 | `0,0 %` | `3,8 %` | `6,2 %` | `93,8 %` | **`30,0 %`** *(×7,9)* |
+| `USGS-UT` | 22 | `0,0 %` | `13,8 %` | `16,2 %` | `83,8 %` | **`46,2 %`** *(×3,3)* |
+
+#### Expérience 4 — Couleur, motifs et calibration légende ↔ carte
+1. **Appariement couleur seul sur `40` vrais scans `BRGM-50k` Calvados (`468` polygones, `46` codes, leave-one-tile-out, 0 OCR)** :
+   - `raw_ink_masked_median` (3D, 0 param) : **Top-1 surface `59,5 %`**, **Top-3 surface `81,1 %`**, Top-1 polygones `52,8 %`.
+   - `swatch_features` (12D brut actuel) : Top-1 surface `58,6 %`, Top-3 `78,8 %`, Top-1 polygones `53,4 %`.
+   - `swatch_enc.pt` (CNN 96D entraîné GMNA Nord) : Top-1 surface `60,5 %`, Top-3 `76,6 %`, mais chute à **`37,6 %` Top-1 polygones** (mauvaise généralisation hors GMNA sur petites unités).
+2. **Stress décalage de scan légende ↔ carte (contraste `×0,82` + jaunissement, `30` unités, `8` ancres)** :
+   - Sans calibration : **`25,0 %`** Top-1 | Calibration additive actuelle (`calibrate_legend_feats`) : **`58,3 %`** | **Calibration affine régularisée (gain + biais Lab)** : **`91,7 %`** (**+33,4 pts**).
+3. **Destruction totale des motifs noirs par `swatch_match.swatch_image` (`< 110`)** :
+   - Entre un polygone uni et le même polygone avec **hachures noires** (écart RGB brut `36,46`) ou **pointillés noirs** : après `swatch_image`, l’écart tombe à **`0,00`** et la similarité cosinus de `swatch_enc.pt` vaut **`1,0000`**.
+
+#### Expérience 5 — Contamination en cascade (§20) vs Option A (Veto légende + Vote par cluster visuel)
+| Scénario (`30` polygones, `6` unités, 1 erreur OCR `J2 → Q` à `conf=0,92`) | Chaîne actuelle : contaminés / précision / rappel | **Option A (Cluster + Veto légende) : contaminés / précision / rappel** |
+|---|---|---|
+| `0` ancre `J2` correcte | `2` contaminés / `92,6 %` / `83,3 %` | **`0` contaminé / `100,0 %` / `83,3 %`** |
+| `1` ancre `J2` correcte | `1` contaminé / `96,7 %` / `96,7 %` | **`0` contaminé / `100,0 %` / `100,0 %`** |
+| `2` ancres `J2` correctes | `1` contaminé / `96,7 %` / `96,7 %` | **`0` contaminé / `100,0 %` / `100,0 %`** |
+
+#### Expérience 6 — Traits de rappel (`leader.py`)
+- Sur `150` vrais cas avec trait de rappel (distance médiane `27,3 px`, max `49,4 px`) : `leader.trace()` ne trouve un trait quelconque que dans **`5,3 %`** des cas et touche le bon polygone cible dans seulement **`2,0 %`** des cas.
+
+#### Expérience 7 — Validation du canal `text` (`ink[:, 4]`) de `SeparatorV2`
+- Sur `24` tuiles (`839` vraies boîtes de codes d’unités `k="u"`) :
+  - Pic médian `p_text` dans les boîtes : **`0,9950`** ; **`92,4 %`** des codes détectés à seuil `0,30` (`87,7 %` à `0,50`).
+  - `p_text` moyen sur fond hors-texte : **`0,0163`** ; sur traits/motifs noirs non-texte (contacts, failles, hachures, topo) : **`0,0835`** contre **`0,6562`** sur pixels sombres de vrai texte (**ratio ×7,9**).
+  - **Conclusion** : `SeparatorV2` peut directement (1) effacer le texte des cases de légende **sans détruire les hachures noires** et (2) guider la détection de texte légère sur la carte.
+
+### 21.3 Feuille de route priorisée pour renforcer le nommage (par retour sur investissement)
+1. **Chantier 1 (0 entraînement, gain immédiat massif)** :
+   - Corriger la confiance de `code_reader.py:177` (pas non-blancs uniquement) + ajouter le **décodage CTC contraint au dictionnaire de la légende**.
+   - Remplacer la calibration additive par une **calibration affine Lab régularisée** (`58,3 % → 91,7 %`).
+   - Remplacer la propagation aveugle par **Option A** : `raw_ink_masked_median` + **clustering visuel** + **vote global pondéré** + **veto dur de cohérence légende**.
+2. **Chantier 2 (OCR léger universel ~5–20 Mo hors-ligne)** :
+   - Réentraîner `code_reader` (~5–8 Mo) sur `dataset/lettering.py` + `map_renderer.py` avec alphabet étendu (`-`, `/`, `_`, grec `α β γ δ ζ μ`, petites boîtes `10–36 px`, rotations) + détecteur léger guidé par `SeparatorV2` canal `text` (ou RapidOCR ONNX ~15 Mo).
+3. **Chantier 3 (Motifs + traits de rappel)** :
+   - Corriger `swatch_image` en utilisant le canal `text` de `SeparatorV2` (préserve les motifs noirs) + entraîner un comparateur couleur+motif léger sur paires générées par `map_renderer.py`.
+   - Reconstruire `leader.py` sur le masque d’encre `SeparatorV2` (remonte le rappel des traits de rappel de `2 %` vers `> 60 %`).
+

@@ -1,0 +1,11 @@
+{
+  "tiles_tested": 24,
+  "n_unit_code_boxes": 839,
+  "unit_box_max_p_text_median": 0.995,
+  "unit_box_detected_at_0.30_pct": 92.4,
+  "unit_box_detected_at_0.50_pct": 87.7,
+  "unit_box_dark_px_mean_p_text": 0.6562,
+  "other_text_box_max_p_text_median": 0.9965,
+  "non_text_background_mean_p_text": 0.0163,
+  "dark_nontext_lines_patterns_mean_p_text": 0.0835
+}
