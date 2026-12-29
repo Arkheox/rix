@@ -775,3 +775,83 @@ GMNA, F1 au niveau du trait (squelettes, tolérance 2 px) : `v0.8` 0,70, `v2.2` 
    - Corriger `swatch_image` en utilisant le canal `text` de `SeparatorV2` (préserve les motifs noirs) + entraîner un comparateur couleur+motif léger sur paires générées par `map_renderer.py`.
    - Reconstruire `leader.py` sur le masque d’encre `SeparatorV2` (remonte le rappel des traits de rappel de `2 %` vers `> 60 %`).
 
+---
+
+## 22. Chantier 1 — Renforcement du nommage hors-ligne sans réentraînement (2026-12-29)
+
+- **Contexte & décision validée** : exécution du **Chantier 1** sur la branche `dev` (branche `second` conservée intacte sur `15829f8`). Objectif : corriger les défauts structurels du nommage 100 % hors-ligne et léger (zéro réentraînement de réseau) et valider chaque étape sur un banc gelé AVANT / APRÈS (`docs/results_naming_diag/bench_chantier1_*.json`).
+- **Actifs utilisés (lecture seule, zéro modification sur Google Drive)** : `code_reader.pt`, `v2.2-proof/best_fp16.pt` (`SeparatorV2`), `prop_model.pkl`, `test-00000.parquet` (`367` tuiles dont `80` vrais scans BRGM-50k Calvados et `7` sources avec boîtes de texte exactes `k="u"` / `k="o"`).
+
+### 22.1 Modifications implémentées
+1. **Lecteur de codes (`rix/code_reader.py` + `rix/pipeline.py:reread_codes`)** :
+   - Correction de la confiance en mode libre (`_unconstrained_char_conf`) : calcul sur les seuls pics de caractères non-blancs dans la largeur utile `[0:valid_t]` (suppression de la dilution par le remplissage blanc à droite jusqu'à `WMAX=192`).
+   - Ajout du **décodage CTC contraint au dictionnaire exact de la légende** (`Reader.read(images, vocab=...)`, vectorisé via `F.ctc_loss`) avec score de confiance anti-toponymes à 3 facteurs :
+     $$\text{conf} = \min\!\left(\exp\!\left(-\frac{\text{NLL}_{\text{best}}}{1{,}3\,L}\right),\;\sigma(\text{NLL}_{2\text{e}}-\text{NLL}_{\text{best}}),\;\exp\!\left(-\frac{\max(0,\text{NLL}_{\text{best}}-\text{NLL}_{\text{libre}})}{1{,}5\,L}\right)\right)$$
+     où $L = \max(1, |\text{code}|)$. Le facteur `1,3 * L` a été retenu par courbe Précision/Rappel/FP-toponymes (`+6` vrais positifs, `+0` faux positif, `+0` FP toponyme par rapport à `1,0 * L`).
+   - Câblage dans `pipeline.py` : `reread_codes` vérifie la signature via `inspect.signature(reader.read).parameters` (gère correctement le décorateur `@torch.no_grad()`) et transmet `vocab=list(legend.index)` depuis `analyse_blocks`.
+2. **Calibration couleur légende ↔ carte (`rix/pipeline.py:calibrate_legend_feats`)** :
+   - Remplacement du décalage purement additif par une **calibration affine Lab centrée et régularisée** (`gain` borné `[0,55 ; 1,45]` + `biais`, `reg_lam=8.0`), précédée d'un filtrage médian/MAD en deux passes contre les ancres OCR corrompues, et repli additif exact si l'écart-type d'un canal `< 2,5`. Fonction conservée 100 % autonome (`np` seul) pour compatibilité AST.
+3. **Propagation Option A v3 (`rix/propagate.py` + `rix/pipeline.py:propagate_codes_ink_masked`)** :
+   - `rix/propagate.py` (`propagate`) : calibration affine Lab robuste (`_fit_affine_lab`) + veto extrême sur Lab brut (`veto_de=24.0, veto_gap=14.0`) qui bloque les erreurs OCR manifestes (type `Q` sur jaune) sans mutiler le rappel 12D+spatial de `prop_model.pkl`.
+   - `rix/pipeline.py` (`propagate_codes_ink_masked`, appelé avec `legend=legend` dans `run()`) :
+     1. Veto dur légende sur Lab propre filtré par encre (`veto_de=22.0, veto_gap=12.0`).
+     2. Contrôle croisé inter-ancres sur Lab propre (rejette une ancre isolée entourée à `< 8 ΔE` par ≥ 2 ancres d'un autre code confirmé par la légende).
+     3. Préservation des propagations sûres déjà validées par `prop_model` tant que leur code garde au moins une ancre OCR valide et ne viole pas le veto légende.
+     4. Clustering visuel **anti-chaînage** (`_cluster_polygons_lab`, lien moyen hiérarchique `average <= 8,0 ΔE`) + vote global pondéré (`confiance × √(aire) × accord_légende`).
+     5. Distance hybride prototype `0,7 * d_nn + 0,3 * d_med` (`max_de=10.0, margin_de=3.0`) + **garde-fou légende complète** (`prop_leg_max_de=20.0, prop_leg_gap=10.0, leg_ambig_de=6.0`) empêchant une unité ancrée d'écraser une unité sœur non ancrée nettement plus proche dans la légende.
+
+### 22.2 Itérations ratées & leçons apprises (journal scientifique honnête)
+- **Itération v1 (`bench_chantier1_after_v1.json`) — 2 bugs détectés par le banc** :
+  1. `@torch.no_grad()` masquait l'argument `vocab` à `reader.read.__code__.co_varnames` → décodage contraint inactif (`has_vocab_ctc=false`). Corrigé via `inspect.signature`.
+  2. Veto trop agressif `(16, 8)` appliqué sur le Lab **brut** (non débarrassé de l'encre topo) dans `propagate.py` : a détruit ~18–20 % des vraies ancres BRGM et fait chuter la surface correcte BRGM de `60,7 %` → `47,8 %` (`précision 77,6 % → 73,3 %`).
+- **Itération v2 (`bench_chantier1_after_v2.json`) — régression diagnostiquée** :
+  - Même avec veto calibré `(22, 12)` sur Lab propre, un garde-fou 3D Lab trop rigide (`d_own > 18 or gap > 6,5` dans `propagate.py` et `prop_leg_max_de=14, prop_leg_gap=4,5` dans `pipeline.py`) + la suppression des propagations `N1` a effacé **30 polygones justes** de `prop_model` (`12,0 %` de la carte, unités `b2`, `OEy`, `RAS`), faisant chuter la surface correcte à `43,3 %` (`précision 74,2 %`).
+  - **Diagnostic chiffré** (`diag_bench3.py`) : sur BRGM-50k (66 unités), de nombreuses formations partagent la même teinte de fond pastel (`RAS` vs `RSC`, `OEy` vs `j3C`, `j3Ro` vs `j3La`) ; `prop_model` les distingue en 12D+spatial (`87,5 %` de précision sur ses 56 ajouts). Le garde-fou 3D Lab ne doit bloquer que les contradictions nettes, pas écraser `prop_model`.
+  - **Piège évité (`ink_frac`)** : un filtrage dur sur la densité d'encre globale (`max_ink_diff=0,18`) montait artificiellement la précision BRGM Split B à `95,0 %`, mais **cassait** les unités surchargées en texte/topo (`ink=0,25–0,33` vs ancre propre `0,0`, ex. test `bench_4` et `test_propagate_codes_ink_masked_propagates_safely`). Écarté au profit de la distance hybride `0,7*d_nn + 0,3*d_med` + contrôle inter-ancres propre + `leg_ambig_de=6,0` (v3).
+
+### 22.3 Résultats gelés AVANT vs APRÈS (`bench_chantier1_baseline.json` vs `bench_chantier1_after_final.json`)
+
+#### Axe 1 — Lecteur de codes `code_reader.py` (`560` vraies boîtes codes `k="u"`, `208` toponymes/pendages `k="o"`, `7` sources)
+| Métrique | Avant (Baseline) | **Après (Chantier 1)** | Gain |
+|---|---:|---:|---:|
+| Exactitude brute (`exact_all_pct`) | `17,3 %` | **`37,0 %`** | **×2,14 (+19,7 pts)** |
+| Boîtes acceptées à `conf ≥ 0,60` | `99,5 %` | **`17,7 %`** | Filtrage réel (bug padding corrigé) |
+| **Précision sur codes acceptés** | `17,4 %` | **`92,9 %`** | **+75,5 pts** |
+| Rappel sur codes acceptés | `17,3 %` | **`16,4 %`** | `-0,9 pt` (pour ×5,3 de précision) |
+| **Faux positifs sur toponymes/pendages** | `2,9 %` (`6/208`) | **`0,5 %` (`1/208`)** | **÷6** |
+
+*Détail par source (exactitude brute / précision acceptée)* : `USGS-AZ` `41,2 % → 65,0 %` (`41,8 % → 94,1 %`), `USGS-ID` `28,8 % → 63,8 %` (`28,8 % → 95,2 %`), `USGS-CA` `21,2 % → 45,0 %` (`21,5 % → 100,0 %`), `USGS-UT` `16,2 % → 41,2 %` (`16,5 % → 81,2 %`), `USGS-NV` `6,2 % → 22,5 %` (`6,2 % → 100,0 %`), `BRGM-50k-synth` `7,5 % → 21,2 %` (`7,5 % → 85,7 %`), `USGS-CO` `0,0 % → 0,0 %` (`0 %` d'hallucinations acceptées contre `100 %` avant — confirme la nécessité du Chantier 2 pour les alphabets/polices non vus).
+
+#### Axe 2 — Calibration couleur légende ↔ carte (`10` palettes réelles BRGM, top-1 sur unités hors ancres)
+| Régime de scan | Avant (Additif) | **Après (Affine robuste)** | Gain |
+|---|---:|---:|---:|
+| Décalage additif pur | `87,4 %` | **`87,9 %`** | `+0,5 pt` |
+| Décalage affine (contraste ×0,8 + jaunissement, ancres propres) | `67,6 %` | **`84,5 %`** | **+16,9 pts** |
+| Décalage affine + `20 %` d'ancres OCR corrompues | `61,6 %` | **`80,2 %`** | **+18,6 pts** |
+
+#### Axe 3 — Propagation sur `80` vrais scans BRGM-50k Calvados (légende construite sur `40` tuiles strictement disjointes, 30 % ancres OCR dont 15 % d'erreurs confiantes)
+- **Banc gelé (Split A, tuiles `0–39`, `518` polygones, `66` codes légende, seed `2026`)** :
+  - Après `prop_model` (`step1`) : précision surface `88,5 % → 93,3 %` (**+4,8 pts**), précision polygones `87,5 % → 91,4 %` (**+3,9 pts**), surface correcte `36,8 % → 36,4 %`.
+  - Après `ink_masked` (`step2`) : précision surface `77,6 % → 81,4 %` (**+3,8 pts**), précision polygones `73,6 % → 78,6 %` (**+5,0 pts**), surface correcte `60,7 % → 60,6 %`.
+- **Validation croisée multi-graines sur 2 découpages disjoints × 2 graines (`2 140` évaluations de polygones BRGM réels)** :
+
+| Découpage / Graine | Baseline (`Préc. surf. / Surf. juste`) | **Option A v3 (`Préc. surf. / Surf. juste`)** | Gain |
+|---|---:|---:|---:|
+| Split A (`0–39` vs lég. `40–79`), seed `2026` | `77,6 % / 60,7 %` | **`81,4 % / 60,6 %`** | `+3,8 pts` préc. |
+| Split A (`0–39` vs lég. `40–79`), seed `2028` | `74,2 % / 55,1 %` | **`84,7 % / 60,4 %`** | **`+10,5 pts` préc. / `+5,3 pts` juste** |
+| Split B (`40–79` vs lég. `0–39`), seed `2027` | `79,8 % / 50,0 %` | **`88,5 % / 60,2 %`** | **`+8,7 pts` préc. / `+10,2 pts` juste** |
+| Split B (`40–79` vs lég. `0–39`), seed `2029` | `74,9 % / 43,2 %` | **`89,4 % / 47,2 %`** | **`+14,5 pts` préc. / `+4,0 pts` juste** |
+| **Moyenne 4 tirages (Surface)** | **`76,6 % / 52,2 %`** | **`86,0 % / 57,1 %`** | **`+9,4 pts` préc. / `+4,9 pts` juste** |
+| **Moyenne 4 tirages (Polygones)** | **`70,2 % / 44,9 %`** | **`82,4 % / 48,5 %`** | **`+12,2 pts` préc. / `+3,6 pts` juste** |
+
+#### Axe 4 — Contamination en cascade (§20 bug `Q`) & Anti-chaînage
+| Scénario (`30` polygones, `6` unités, 1 erreur OCR `J2 → Q` à `conf=0,92`) | Avant (Baseline) | **Après (Chantier 1)** |
+|---|---|---|
+| `0` ancre `J2` correcte | `2` contaminés / `92,6 %` préc. / `83,3 %` rappel | **`0` contaminé / `100,0 %` préc. / `83,3 %` rappel** |
+| `1` ancre `J2` correcte | `1` contaminé / `96,7 %` préc. / `96,7 %` rappel | **`0` contaminé / `100,0 %` préc. / `100,0 %` rappel** |
+| `2` ancres `J2` correctes | `1` contaminé / `96,7 %` préc. / `96,7 %` rappel | **`0` contaminé / `100,0 %` préc. / `100,0 %` rappel** |
+
+- **Vérification tests unitaires** : `45 passed, 1 skipped, 0 failed` sur toute la suite (`test_bugfixes.py`, `test_v2_model.py`, `test_pipeline_ink_naming.py`, `test_train_v23.py`, `test_map_renderer.py`, `test_rebuild_v4.py`), dont 3 nouveaux tests de non-régression Chantier 1.
+- **Limites restantes (prochains chantiers)** : le rappel OCR brut reste plafonné à `37,0 %` (et `0 %` sur `USGS-CO`, `21,2 %` sur `BRGM-50k-synth`) parce que `code_reader.pt` n'a pas été entraîné sur les codes internationaux (`-`, `/`, `_`, grec, petites boîtes, rotations) → **Chantier 2**. Les motifs noirs (hachures/pointillés) restent effacés par `swatch_image` (`< 110`) et `leader.py` reste à `2 %` de rappel → **Chantier 3**.
+
+

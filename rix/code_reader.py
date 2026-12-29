@@ -152,16 +152,48 @@ class CRNN(nn.Module):
         return self.fc(self.rnn(f)[0])                          # B, T, n
 
 
-def decode(logits):
+def decode(logits, valid_steps=None):
+    """Décodage CTC glouton, limité optionnellement aux `valid_steps` pas utiles (hors remplissage blanc)."""
     out = []
-    for seq in logits.argmax(-1).cpu().numpy():
+    seqs = logits.argmax(-1).cpu().numpy()
+    for i, seq in enumerate(seqs):
+        lim = int(valid_steps[i]) if valid_steps is not None else len(seq)
         s, prev = [], 0
-        for k in seq:
+        for k in seq[:lim]:
             if k != prev and k != 0:
                 s.append(CHARS[k - 1])
             prev = k
         out.append("".join(s))
     return out
+
+
+def _unconstrained_char_conf(probs_i, valid_t):
+    """Confiance calibrée sur les seuls caractères décodés dans la largeur utile `[0:valid_t]` (hors padding blanc)."""
+    p_sub = probs_i[:valid_t]
+    arg = p_sub.argmax(-1).cpu().numpy()
+    mx = p_sub.max(-1).values.cpu().numpy()
+    run_peaks = []
+    prev = 0
+    cur_peak = 0.0
+    for k, m in zip(arg, mx):
+        if k == 0:
+            if prev != 0:
+                run_peaks.append(cur_peak)
+            prev = 0
+            cur_peak = 0.0
+        elif k == prev:
+            if m > cur_peak:
+                cur_peak = float(m)
+        else:
+            if prev != 0:
+                run_peaks.append(cur_peak)
+            prev = int(k)
+            cur_peak = float(m)
+    if prev != 0:
+        run_peaks.append(cur_peak)
+    if not run_peaks:
+        return 0.0
+    return float(min(run_peaks))
 
 
 class Reader:
@@ -170,9 +202,85 @@ class Reader:
         self.m = CRNN(); self.m.load_state_dict(ck); self.m.eval()
 
     @torch.no_grad()
-    def read(self, images):
-        xs = torch.stack([to_tensor(im)[0] for im in images]) if images else torch.zeros(0, 3, H, WMAX)
-        if not len(xs):
+    def read(self, images, vocab=None):
+        """Relit une liste d'images PIL -> [(code_canonique, confiance)].
+
+        - Sans `vocab` : décodage glouton avec confiance calibrée uniquement sur les caractères décodés
+          dans la largeur utile (corrige le bug de dilution par le remplissage blanc).
+        - Avec `vocab` (codes de la légende) : décodage CTC contraint au dictionnaire exact de la légende,
+          avec garde-fou anti-toponymes (vérifie à la fois l'ajustement par caractère, la marge sur le 2e code
+          et l'écart vis-à-vis du décodage libre).
+        """
+        if not images:
             return []
-        lg = self.m(xs); p = lg.softmax(-1).max(-1).values.mean(1).numpy()
-        return list(zip(decode(lg), p.tolist()))
+        tw = [to_tensor(im) for im in images]
+        xs = torch.stack([t for t, _ in tw])
+        T = WMAX // 4
+        valid_steps = [max(1, min(T, (w + 3) // 4)) for _, w in tw]
+        lg = self.m(xs)  # B x T x C
+        probs = lg.softmax(-1)
+        free_codes = decode(lg, valid_steps=valid_steps)
+
+        if not vocab:
+            confs = [_unconstrained_char_conf(probs[i], valid_steps[i]) for i in range(len(images))]
+            return list(zip(free_codes, confs))
+
+        # Prépare le vocabulaire canonique encodable dans CHARS (une seule fois par lot)
+        seen = set()
+        cand_canons = []
+        for raw_c in vocab:
+            cc = canon(raw_c)
+            if cc and cc not in seen and len(cc) <= T and all(ch in IDX for ch in cc):
+                seen.add(cc)
+                cand_canons.append(cc)
+        if not cand_canons:
+            confs = [_unconstrained_char_conf(probs[i], valid_steps[i]) for i in range(len(images))]
+            return list(zip(free_codes, confs))
+
+        import torch.nn.functional as Fn
+        V = len(cand_canons)
+        tgt_lists = [[IDX[ch] for ch in cc] for cc in cand_canons]
+        targets_cat = torch.tensor([x for sub in tgt_lists for x in sub], dtype=torch.long)
+        tgt_lens = torch.tensor([len(sub) for sub in tgt_lists], dtype=torch.long)
+        in_lens = torch.full((V,), T, dtype=torch.long)
+        log_probs = Fn.log_softmax(lg, dim=-1)  # B x T x C
+
+        out = []
+        for i in range(len(images)):
+            lp_i = log_probs[i]  # T x C
+            lp_rep = lp_i.unsqueeze(1).expand(T, V, -1)
+            nlls = Fn.ctc_loss(lp_rep, targets_cat, in_lens, tgt_lens, blank=0, reduction="none", zero_infinity=True)
+            nlls_np = nlls.cpu().numpy()
+            order = np.argsort(nlls_np)
+            best_j = int(order[0])
+            best_code = cand_canons[best_j]
+            nll_best = float(nlls_np[best_j])
+            nll_2nd = float(nlls_np[int(order[1])]) if V > 1 else (nll_best + 10.0)
+
+            # Garde-fou anti-toponymes : comparer le meilleur code de la légende au décodage libre
+            fc = free_codes[i]
+            if fc and all(ch in IDX for ch in fc) and len(fc) <= T:
+                ftgt = torch.tensor([IDX[ch] for ch in fc], dtype=torch.long)
+                nll_free = float(
+                    Fn.ctc_loss(
+                        lp_i.unsqueeze(1),
+                        ftgt,
+                        torch.tensor([T], dtype=torch.long),
+                        torch.tensor([len(ftgt)], dtype=torch.long),
+                        blank=0,
+                        reduction="sum",
+                        zero_infinity=True,
+                    ).item()
+                )
+            else:
+                nll_free = nll_best
+
+            L = max(1, len(best_code))
+            p_fit = math.exp(-max(0.0, nll_best) / (1.3 * L))
+            margin = max(0.0, nll_2nd - nll_best)
+            p_margin = 1.0 / (1.0 + math.exp(-margin))
+            gap = max(0.0, nll_best - nll_free)
+            p_gap = math.exp(-gap / (1.5 * L))
+            conf = float(min(p_fit, p_margin, p_gap))
+            out.append((best_code, conf))
+        return out

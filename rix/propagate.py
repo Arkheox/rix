@@ -60,13 +60,89 @@ def features(P, F, anchor, exclude=None, min_area=40, chunk=1500, legend_feats=N
     return X
 
 
-def propagate(P, F, model, thr=None, legend_feats=None, clean=True):
+def _fit_affine_lab(X, Y, lam=8.0, min_anchors=5):
+    """Ajustement affine robuste (gain + biais par canal Lab) légende X -> carte Y, résistant aux ancres OCR fausses."""
+    X = np.asarray(X, dtype=np.float64)
+    Y = np.asarray(Y, dtype=np.float64)
+    if len(X) < min_anchors:
+        return np.ones(3, dtype=np.float64), np.zeros(3, dtype=np.float64)
+    diff = Y - X
+    med = np.median(diff, axis=0)
+    res = np.linalg.norm(diff - med[None, :], axis=1)
+    med_res = float(np.median(res))
+    inliers = res <= max(12.0, 3.0 * med_res)
+    if inliers.sum() < min_anchors:
+        inliers = np.ones(len(X), dtype=bool)
+    Xi, Yi = X[inliers], Y[inliers]
+    gain = np.ones(3, dtype=np.float64)
+    bias = np.zeros(3, dtype=np.float64)
+    for c in range(3):
+        if np.std(Xi[:, c]) < 2.5:
+            bias[c] = float(np.median(Yi[:, c] - Xi[:, c]))
+        else:
+            mx, my = float(Xi[:, c].mean()), float(Yi[:, c].mean())
+            xc, yc = Xi[:, c] - mx, Yi[:, c] - my
+            g = float((np.dot(xc, yc) + lam) / (np.dot(xc, xc) + lam))
+            g = float(np.clip(g, 0.55, 1.45))
+            gain[c] = g
+            bias[c] = my - g * mx
+    return gain, bias
+
+
+def _legend_veto_table(F_lab, anchor, legend_feats, veto_de=16.0, veto_gap=8.0):
+    """Calibre les couleurs de légende sur la carte et identifie les ancres OCR manifestement contraires à la légende."""
+    if not legend_feats:
+        return None, None, set()
+    leg_codes = sorted(legend_feats.keys())
+    leg_lab = np.stack([np.asarray(legend_feats[c], dtype=np.float64)[:3] for c in leg_codes], axis=0)
+    lidx = {c: j for j, c in enumerate(leg_codes)}
+    # Calibre la légende sur la carte avec les ancres existantes (filtrage robuste des outliers inclus)
+    xs, ys = [], []
+    for i, c in enumerate(anchor):
+        if c and c in lidx:
+            xs.append(leg_lab[lidx[c]])
+            ys.append(F_lab[i])
+    if len(xs) >= 5:
+        g, b = _fit_affine_lab(xs, ys)
+        leg_lab_cal = leg_lab * g[None, :] + b[None, :]
+        leg_lab_cal[:, 0] = np.clip(leg_lab_cal[:, 0], 0.0, 100.0)
+    else:
+        leg_lab_cal = leg_lab
+    bad_anchors = set()
+    for i, c in enumerate(anchor):
+        if not c or c not in lidx:
+            continue
+        dists = np.linalg.norm(leg_lab_cal - F_lab[i][None, :], axis=1)
+        d_own = float(dists[lidx[c]])
+        d_min = float(dists.min())
+        if d_own > veto_de and (d_own - d_min) > veto_gap:
+            bad_anchors.add(i)
+    return leg_lab_cal, lidx, bad_anchors
+
+
+def propagate(P, F, model, thr=None, legend_feats=None, clean=True, veto_de=24.0, veto_gap=14.0):
     """P doit contenir code, source_nom, confiance, suggestions, aire, cy, cx. Les polygones non nommés (et ceux nommés
-    seulement par la couleur de la légende, peu fiables sur scan) reçoivent le code propagé si p >= thr."""
+    seulement par la couleur de la légende, peu fiables sur scan) reçoivent le code propagé si p >= thr.
+    Si `legend_feats` est fourni, applique un veto de cohérence légende sur les ancres OCR (calibré sur scans réels)
+    et empêche la propagation d'écraser une unité voisine de la légende."""
     thr = model.get("thr", 0.8) if thr is None else thr
     P = P.copy()
     white = (F[:, 0] > WHITE_L) & (np.hypot(F[:, 1], F[:, 2]) < WHITE_C)   # papier / glace : jamais propagé
     anchor = np.where((P.source_nom.values == ANCHOR_SRC) & (P.code.values != "") & ~white, P.code.values, "")
+    leg_lab_cal, lidx, bad_anchors = _legend_veto_table(F[:, :3], anchor, legend_feats, veto_de=veto_de, veto_gap=veto_gap)
+    if bad_anchors:
+        for i in bad_anchors:
+            # Bloque l'ancre pour la propagation ; ne l'efface définitivement ici que si contradiction extrême
+            # (la passe ink-masked tranchera plus finement sur les pixels propres sans encre)
+            anchor[i] = ""
+            if leg_lab_cal is not None and P.code.values[i] in lidx:
+                dists = np.linalg.norm(leg_lab_cal - F[i, :3][None, :], axis=1)
+                d_own = float(dists[lidx[P.code.values[i]]])
+                d_min = float(dists.min())
+                if d_own > (veto_de + 6.0) and (d_own - d_min) > (veto_gap + 4.0):
+                    j = P.index[i]
+                    P.at[j, "code"] = ""
+                    P.at[j, "source_nom"] = "non identifiée – conflit légende"
     if clean:
         anchor, _ = clean_anchors(F, anchor)
     X = features(P, F, anchor, legend_feats=legend_feats if "d_leg1" in model["features"] else None)
@@ -77,6 +153,13 @@ def propagate(P, F, model, thr=None, legend_feats=None, clean=True):
     weak = (((P.code.values == "") & ~water) | (P.source_nom.values == "couleur de la légende")) & ~white
     for r in X.itertuples():
         if weak[r.i] and r.p >= thr:
+            # Garde-fou légende (contradiction extrême uniquement sur Lab brut ; la passe ink-masked affine ensuite)
+            if leg_lab_cal is not None and r.c1 in lidx:
+                dists = np.linalg.norm(leg_lab_cal - F[r.i, :3][None, :], axis=1)
+                d_own = float(dists[lidx[r.c1]])
+                d_min = float(dists.min())
+                if d_own > veto_de and (d_own - d_min) > veto_gap:
+                    continue
             j = P.index[r.i]
             P.at[j, "code"] = r.c1; P.at[j, "source_nom"] = "même couleur qu'une unité lue sur la carte"
             P.at[j, "confiance"] = round(float(r.p), 2)

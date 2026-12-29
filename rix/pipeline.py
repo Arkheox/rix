@@ -281,9 +281,10 @@ SWATCH_ENC = None   # comparateur de cases appris (swatch_match.Enc) ; nécessit
 CODE_READER = None   # lecteur de codes géologiques entraîné (code_reader.Reader) ; None = OCR générique seul
 
 
-def reread_codes(rgb, words, reader=None, pad=3):
+def reread_codes(rgb, words, reader=None, pad=3, vocab=None):
     """Relit chaque texte détecté avec le lecteur de codes géologiques (Є, Ʀ, exposants, petites capitales) :
-    ajoute 'code_lu' (code canonique, ex. 'CAO*', 'TRJ', 'X3g') et 'code_conf'."""
+    ajoute 'code_lu' (code canonique, ex. 'CAO*', 'TRJ', 'X3g') et 'code_conf'.
+    Si `vocab` (codes de la légende) est fourni, active le décodage CTC contraint au dictionnaire."""
     reader = reader or CODE_READER
     if reader is None or not len(words):
         return words
@@ -292,9 +293,12 @@ def reread_codes(rgb, words, reader=None, pad=3):
     for w in words.itertuples():
         x0, x1 = int(max(0, w.x0 - pad)), int(min(W, w.x1 + pad)); y0, y1 = int(max(0, w.y0 - pad)), int(min(H, w.y1 + pad))
         ims.append(Image.fromarray(rgb[y0:max(y1, y0 + 4), x0:max(x1, x0 + 4)]))
+    import inspect
+    use_vocab = vocab is not None and "vocab" in inspect.signature(reader.read).parameters
     out = []
     for i in range(0, len(ims), 256):
-        out += reader.read(ims[i:i + 256])
+        chunk = ims[i:i + 256]
+        out += reader.read(chunk, vocab=vocab) if use_vocab else reader.read(chunk)
     words = words.copy(); words["code_lu"] = [o[0] for o in out]; words["code_conf"] = [o[1] for o in out]
     return words
 
@@ -458,9 +462,9 @@ CALIB_LEGEND = os.environ.get("RIX_CALIB_LEGEND", "1") == "1"
 RESPLIT_CONFLICTS = os.environ.get("RIX_RESPLIT", "1") == "1"
 
 
-def calibrate_legend_feats(ids, feats, areas, codes, Fm, ch, min_anchors=5, min_score=0.85, min_area=200, max_shift=15.0):
-    """Corrige un décalage colorimétrique systématique (luminosité / teinte de scan) entre la planche de légende
-    et la carte, estimé de façon robuste par médiane sur les ancres OCR sûres."""
+def calibrate_legend_feats(ids, feats, areas, codes, Fm, ch, min_anchors=5, min_score=0.85, min_area=200, max_shift=15.0, reg_lam=8.0):
+    """Corrige un décalage colorimétrique (contraste, luminosité, jaunissement de scan) entre la planche de légende
+    et la carte par régression affine régularisée robuste (gain + biais par canal Lab) avec rejet des ancres OCR fausses."""
     if not len(ch) or len(codes) == 0:
         return Fm
     pi = {int(p): k for k, p in enumerate(ids)}
@@ -474,12 +478,46 @@ def calibrate_legend_feats(ids, feats, areas, codes, Fm, ch, min_anchors=5, min_
             continue
         prev = by_code.get(c)
         if prev is None or areas[k] > prev[0]:
-            by_code[c] = (areas[k], feats[k, :9] - Fm[ci[c], :9])
+            by_code[c] = (areas[k], Fm[ci[c], :9], feats[k, :9])
     if len(by_code) < min_anchors:
         return Fm
-    shift = np.clip(np.median([v[1] for v in by_code.values()], axis=0), -max_shift, max_shift)
+    X = np.stack([v[1] for v in by_code.values()], axis=0).astype(np.float64)
+    Y = np.stack([v[2] for v in by_code.values()], axis=0).astype(np.float64)
+    # 1. Rejet robuste des ancres OCR corrompues (filtre médian sur les écarts Lab)
+    diff = Y - X
+    med_d = np.median(diff, axis=0)
+    res = np.linalg.norm(diff[:, :3] - med_d[None, :3], axis=1)
+    med_res = float(np.median(res))
+    inliers = res <= max(12.0, 3.0 * med_res)
+    if int(inliers.sum()) < min_anchors:
+        inliers = np.ones(len(X), dtype=bool)
+    Xi, Yi = X[inliers], Y[inliers]
+    # 2. Ajustement affine centré par canal (régularisation douce vers gain=1, zéro biais sur décalage additif pur)
     out = Fm.copy()
-    out[:, :9] = out[:, :9] + shift
+    max_tot = max_shift * 2.0
+    for j in range(9):
+        if float(np.std(Xi[:, j])) < 2.5:
+            sh = float(np.clip(np.median(Yi[:, j] - Xi[:, j]), -max_shift, max_shift))
+            out[:, j] = Fm[:, j] + sh
+        else:
+            mx, my = float(Xi[:, j].mean()), float(Yi[:, j].mean())
+            xc, yc = Xi[:, j] - mx, Yi[:, j] - my
+            g = float(np.clip((np.dot(xc, yc) + reg_lam) / (np.dot(xc, xc) + reg_lam), 0.55, 1.45))
+            b = my - g * mx
+            # 2e passe robuste sur les résidus affines (rejette un outlier masqué par la translation)
+            r_aff = np.abs(Yi[:, j] - (g * Xi[:, j] + b))
+            m_aff = float(np.median(r_aff))
+            keep2 = r_aff <= max(6.0, 3.0 * m_aff)
+            if int(keep2.sum()) >= min_anchors and int(keep2.sum()) < len(Xi):
+                mx2, my2 = float(Xi[keep2, j].mean()), float(Yi[keep2, j].mean())
+                xc2, yc2 = Xi[keep2, j] - mx2, Yi[keep2, j] - my2
+                g = float(np.clip((np.dot(xc2, yc2) + reg_lam) / (np.dot(xc2, xc2) + reg_lam), 0.55, 1.45))
+                b = my2 - g * mx2
+            pred = g * Fm[:, j] + b
+            delta = np.clip(pred - Fm[:, j], -max_tot, max_tot)
+            out[:, j] = Fm[:, j] + delta
+    for j in (0, 3, 6):
+        out[:, j] = np.clip(out[:, j], 0.0, 100.0)
     return out
 
 
@@ -756,38 +794,311 @@ def poly_ink_masked_lab(rgb, lab, ink_prob=None, keep_frac=0.60, min_px=15):
     return out
 
 
-def propagate_codes_ink_masked(rgb, lab, N, ink_prob=None, max_de=10.0, margin_de=3.0, keep_frac=0.60):
-    """Propage les codes déjà identifiés vers les polygones sans nom par médiane CIE-Lab filtrée par encre."""
+def _extract_legend_lab_map(legend):
+    """Extrait {code: Lab (3,)} depuis le DataFrame de légende (`lab_med`, `feat[:3]`, ou `couleur_hex`)."""
+    if legend is None or not len(legend):
+        return {}
+    out = {}
+    has_lm = "lab_med" in legend.columns
+    has_ft = "feat" in legend.columns
+    has_hx = "couleur_hex" in legend.columns
+    for code, row in legend.iterrows():
+        c = str(code)
+        if has_lm and row["lab_med"] is not None:
+            v = np.asarray(row["lab_med"], dtype=np.float64)
+            if v.shape == (3,) and np.isfinite(v).all():
+                out[c] = v
+                continue
+        if has_ft and row["feat"] is not None:
+            v = np.asarray(row["feat"], dtype=np.float64)
+            if v.size >= 3 and np.isfinite(v[:3]).all():
+                out[c] = v[:3]
+                continue
+        if has_hx and str(row["couleur_hex"] or "").strip():
+            hx = str(row["couleur_hex"]).strip().lstrip("#")
+            if len(hx) == 6:
+                rgb1 = np.array([[[int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)]]], dtype=np.uint8)
+                out[c] = sk_rgb2lab(rgb1)[0, 0].astype(np.float64)
+    return out
+
+
+def _cluster_polygons_lab(pids, labs, cluster_de=8.0, max_hier=2500):
+    """Regroupe les polygones par couleur propre sans effet de chaînage (lien moyen hiérarchique <= cluster_de)."""
+    n = len(pids)
+    if n == 0:
+        return []
+    if n == 1:
+        return [[pids[0]]]
+    if n <= max_hier:
+        from scipy.cluster.hierarchy import fcluster, linkage
+        from scipy.spatial.distance import pdist
+        Z = linkage(pdist(labs, metric="euclidean"), method="average")
+        labels = fcluster(Z, t=cluster_de, criterion="distance")
+        groups = {}
+        for p, g in zip(pids, labels):
+            groups.setdefault(int(g), []).append(p)
+        return list(groups.values())
+    # Repli O(N*K) pour très grandes cartes (> 2500 polygones) : regroupement glouton par centroïde
+    centers, groups = [], []
+    for p, v in zip(pids, labs):
+        if not centers:
+            centers.append(v.copy())
+            groups.append([p])
+            continue
+        d = np.linalg.norm(np.stack(centers) - v[None, :], axis=1)
+        j = int(np.argmin(d))
+        if float(d[j]) <= cluster_de:
+            groups[j].append(p)
+            k = len(groups[j])
+            centers[j] = centers[j] + (v - centers[j]) / k
+        else:
+            centers.append(v.copy())
+            groups.append([p])
+    return groups
+
+
+def propagate_codes_ink_masked(
+    rgb,
+    lab,
+    N,
+    ink_prob=None,
+    legend=None,
+    max_de=10.0,
+    margin_de=3.0,
+    keep_frac=0.60,
+    cluster_de=8.0,
+    veto_de=22.0,
+    veto_gap=12.0,
+    prop_leg_max_de=20.0,
+    prop_leg_gap=10.0,
+    leg_ambig_de=6.0,
+    nn_weight=0.7,
+):
+    """Option A (v3) : nettoyage d'ancres sur Lab propre + regroupement sans chaînage + vote global + garde-fou légende.
+
+    - Calibre les couleurs de légende de façon affine (robuste aux outliers) et applique un veto dur sur les ancres OCR
+      manifestement contraires à la légende (`veto_de`/`veto_gap`), complété par un contrôle croisé inter-ancres sur
+      Lab propre (filtré par encre).
+    - Conserve les propagations sûres déjà validées par `prop_model` (12D + proximité spatiale) tant que leur code
+      conserve au moins une ancre OCR valide et ne contredit pas la légende.
+    - Regroupe les polygones par couleur propre sans effet de chaînage (`average` linkage <= `cluster_de`), fait voter
+      les ancres pondérées par confiance × aire × accord légende, puis compare en distance hybride
+      `nn_weight * d_nn + (1 - nn_weight) * d_med` tout en empêchant d'écraser une unité sœur non ancrée de la légende.
+    """
     if not len(N):
         return N
+    import propagate as PR
     N = N.copy()
     meds = poly_ink_masked_lab(rgb, lab, ink_prob=ink_prob, keep_frac=keep_frac)
     if len(meds) < 2:
         return N
-    code_vecs = {}
-    for pid, row in N.iterrows():
-        c = str(row.get("code", "") or "")
-        if c and int(pid) in meds:
-            code_vecs.setdefault(c, []).append(meds[int(pid)])
-    if not code_vecs:
-        return N
-    codes = list(code_vecs.keys())
-    protos = np.stack([np.median(code_vecs[c], axis=0) for c in codes], axis=0)
 
+    areas = np.bincount(lab.ravel())
+    is_white = lambda v: (float(v[0]) > PR.WHITE_L) and (float(np.hypot(v[1], v[2])) < PR.WHITE_C)
+
+    # 1. Ancres OCR uniquement (hors eau / blanc)
+    ocr_anchors = {}
     for pid, row in N.iterrows():
+        p = int(pid)
         c = str(row.get("code", "") or "")
         src = str(row.get("source_nom", "") or "")
-        if c or src == "eau ou hors carte" or int(pid) not in meds:
+        if c and src == PR.ANCHOR_SRC and p in meds and not is_white(meds[p]):
+            ocr_anchors[p] = (c, float(row.get("confiance", 0.9) or 0.9))
+    if not ocr_anchors:
+        return N
+
+    # 2. Calibration affine légende + veto dur sur ancres OCR (si légende disponible)
+    leg_map = _extract_legend_lab_map(legend)
+    leg_codes = sorted(leg_map.keys())
+    lidx = {c: i for i, c in enumerate(leg_codes)}
+    leg_lab_cal = None
+    if leg_codes:
+        leg_lab = np.stack([leg_map[c] for c in leg_codes], axis=0)
+        xs, ys = [], []
+        for p, (c, _) in ocr_anchors.items():
+            if c in lidx:
+                xs.append(leg_lab[lidx[c]])
+                ys.append(meds[p])
+        if len(xs) >= 5:
+            g, b = PR._fit_affine_lab(xs, ys)
+            leg_lab_cal = leg_lab * g[None, :] + b[None, :]
+            leg_lab_cal[:, 0] = np.clip(leg_lab_cal[:, 0], 0.0, 100.0)
+        else:
+            leg_lab_cal = leg_lab
+
+        # Veto dur sur ancres OCR contraires à la légende
+        for p in list(ocr_anchors.keys()):
+            c, _ = ocr_anchors[p]
+            if c not in lidx:
+                continue
+            d_all = np.linalg.norm(leg_lab_cal - meds[p][None, :], axis=1)
+            d_own = float(d_all[lidx[c]])
+            d_min = float(d_all.min())
+            if d_own > veto_de and (d_own - d_min) > veto_gap:
+                del ocr_anchors[p]
+                N.at[p, "code"] = ""
+                N.at[p, "source_nom"] = "non identifiée – conflit légende"
+                N.at[p, "confiance"] = 0.0
+
+    # 2b. Contrôle croisé inter-ancres sur Lab propre (rattrape les erreurs OCR sous veto_de confirmées par la légende)
+    if len(ocr_anchors) >= 4:
+        apids = list(ocr_anchors.keys())
+        acodes = np.array([ocr_anchors[p][0] for p in apids], dtype=object)
+        alabs = np.stack([meds[p] for p in apids], axis=0)
+        D_anc = np.linalg.norm(alabs[:, None, :] - alabs[None, :, :], axis=2)
+        np.fill_diagonal(D_anc, np.inf)
+        to_drop = []
+        for k, p in enumerate(apids):
+            c = acodes[k]
+            same = acodes == c
+            d_s = float(D_anc[k, same].min()) if same.sum() > 1 else np.inf
+            other = ~same
+            if not other.any():
+                continue
+            j = int(np.argmin(np.where(other, D_anc[k], np.inf)))
+            c2 = acodes[j]
+            sup = int(((acodes == c2) & (D_anc[k] < min(d_s, 8.0))).sum())
+            if float(D_anc[k, j]) < 0.5 * d_s and sup >= 2:
+                leg_confirms = True
+                if leg_lab_cal is not None and c in lidx and c2 in lidx:
+                    d_c = float(np.linalg.norm(leg_lab_cal[lidx[c]] - alabs[k]))
+                    d_c2 = float(np.linalg.norm(leg_lab_cal[lidx[c2]] - alabs[k]))
+                    leg_confirms = (d_c2 + 3.0 < d_c)
+                if leg_confirms:
+                    to_drop.append(p)
+        for p in to_drop:
+            del ocr_anchors[p]
+            N.at[p, "code"] = ""
+            N.at[p, "source_nom"] = "non identifiée – conflit ancres"
+            N.at[p, "confiance"] = 0.0
+
+    if not ocr_anchors:
+        return N
+
+    # Nettoie les propagations antérieures uniquement si leur code n'a plus d'ancre OCR valide ou contredit la légende
+    valid_anchor_codes = {c for c, _ in ocr_anchors.values()}
+    for pid, row in N.iterrows():
+        p = int(pid)
+        c = str(row.get("code", "") or "")
+        src = str(row.get("source_nom", "") or "")
+        if not c or src == PR.ANCHOR_SRC or p not in meds:
             continue
-        dists = np.linalg.norm(protos - meds[int(pid)][None, :], axis=1)
+        if c not in valid_anchor_codes:
+            N.at[p, "code"] = ""
+            N.at[p, "source_nom"] = "non identifiée"
+        elif leg_lab_cal is not None and c in lidx:
+            d_all = np.linalg.norm(leg_lab_cal - meds[p][None, :], axis=1)
+            d_own = float(d_all[lidx[c]])
+            d_min = float(d_all.min())
+            if d_own > veto_de and (d_own - d_min) > veto_gap:
+                N.at[p, "code"] = ""
+                N.at[p, "source_nom"] = "non identifiée"
+
+    unanc_mask = np.array([lc not in valid_anchor_codes for lc in leg_codes], dtype=bool) if leg_codes else None
+
+    def _passes_full_legend_prop_guard(v_lab, cand_code):
+        """Empêche d'assigner un code chromatiquement contraire à la légende ou d'écraser une unité sœur non ancrée."""
+        if leg_lab_cal is None or cand_code not in lidx:
+            return True
+        d_all = np.linalg.norm(leg_lab_cal - v_lab[None, :], axis=1)
+        d_own = float(d_all[lidx[cand_code]])
+        d_min = float(d_all.min())
+        if d_own > prop_leg_max_de and (d_own - d_min) > prop_leg_gap:
+            return False
+        if leg_ambig_de is not None and unanc_mask is not None and unanc_mask.any():
+            d_unanc_min = float(d_all[unanc_mask].min())
+            if d_unanc_min + leg_ambig_de < d_own:
+                return False
+        return True
+
+    # Prototypes par code à partir des ancres OCR validées + propagations N1 validées (même codes)
+    code_vecs = {}
+    for pid, row in N.iterrows():
+        p = int(pid)
+        c = str(row.get("code", "") or "")
+        src = str(row.get("source_nom", "") or "")
+        if not c or p not in meds or is_white(meds[p]):
+            continue
+        if src == PR.ANCHOR_SRC or c in valid_anchor_codes:
+            code_vecs.setdefault(c, []).append(meds[p])
+    codes = sorted(code_vecs.keys())
+    protos = np.stack([np.median(code_vecs[c], axis=0) for c in codes], axis=0)
+    code_arrs = [np.stack(code_vecs[c], axis=0) for c in codes]
+    pidx = {c: i for i, c in enumerate(codes)}
+
+    def _proto_dists(v_lab):
+        d_med = np.linalg.norm(protos - v_lab[None, :], axis=1)
+        if nn_weight <= 0.0:
+            return d_med
+        d_nn = np.array([float(np.linalg.norm(arr - v_lab[None, :], axis=1).min()) for arr in code_arrs], dtype=np.float64)
+        return nn_weight * d_nn + (1.0 - nn_weight) * d_med
+
+    # 3. Clustering visuel sans chaînage (tous polygones valides hors blanc/eau) + vote global par cluster
+    eligible_pids = [
+        int(pid) for pid, row in N.iterrows()
+        if int(pid) in meds
+        and str(row.get("source_nom", "") or "") != "eau ou hors carte"
+        and not is_white(meds[int(pid)])
+    ]
+    if len(eligible_pids) >= 2:
+        labs_el = np.stack([meds[p] for p in eligible_pids], axis=0)
+        clusters = _cluster_polygons_lab(eligible_pids, labs_el, cluster_de=cluster_de)
+        for members in clusters:
+            c_lab = np.median([meds[p] for p in members], axis=0)
+            d_leg_c = np.linalg.norm(leg_lab_cal - c_lab[None, :], axis=1) if leg_lab_cal is not None else None
+            votes = {}
+            for p in members:
+                if p in ocr_anchors:
+                    c, cf = ocr_anchors[p]
+                else:
+                    c_n1 = str(N.at[p, "code"] or "")
+                    if not c_n1 or c_n1 not in valid_anchor_codes:
+                        continue
+                    c, cf = c_n1, 0.65 * float(N.at[p, "confiance"] or 0.8)
+                a_w = float(np.sqrt(min(float(areas[p]) if p < len(areas) else 500.0, 50000.0) / 500.0))
+                leg_w = float(np.exp(-float(d_leg_c[lidx[c]]) / 15.0)) if (d_leg_c is not None and c in lidx) else 1.0
+                votes[c] = votes.get(c, 0.0) + max(cf, 0.5) * max(a_w, 0.5) * leg_w
+            if not votes:
+                continue
+            ranked = sorted(votes.items(), key=lambda kv: -kv[1])
+            win_c, win_w = ranked[0]
+            sec_w = ranked[1][1] if len(ranked) > 1 else 0.0
+            if sec_w > 0.0 and win_w < 1.5 * sec_w:
+                continue
+            if not _passes_full_legend_prop_guard(c_lab, win_c):
+                continue
+            for p in members:
+                cur_c = str(N.at[p, "code"] or "")
+                if cur_c:
+                    continue
+                if not _passes_full_legend_prop_guard(meds[p], win_c):
+                    continue
+                dists = _proto_dists(meds[p])
+                d_win_p = float(dists[pidx[win_c]])
+                other_min = float(np.min(np.delete(dists, pidx[win_c]))) if len(dists) > 1 else 999.0
+                if d_win_p <= max_de and (other_min - d_win_p) >= margin_de:
+                    conf = float(np.clip(1.0 - d_win_p / max(max_de * 2.0, 1e-6), 0.55, 0.99))
+                    N.at[p, "code"] = win_c
+                    N.at[p, "source_nom"] = "même couleur qu'une unité lue sur la carte"
+                    N.at[p, "confiance"] = round(conf, 2)
+
+    # 4. Repli prototype strict (polygones restants hors cluster, protégé par marge + garde-fou légende complète)
+    for pid, row in N.iterrows():
+        p = int(pid)
+        c = str(row.get("code", "") or "")
+        src = str(row.get("source_nom", "") or "")
+        if c or src == "eau ou hors carte" or p not in meds or is_white(meds[p]):
+            continue
+        dists = _proto_dists(meds[p])
         order = np.argsort(dists)
         best_de = float(dists[order[0]])
         second_de = float(dists[order[1]]) if len(order) > 1 else 999.0
-        if best_de <= max_de and (second_de - best_de) >= margin_de:
+        cand_c = codes[int(order[0])]
+        if best_de <= max_de and (second_de - best_de) >= margin_de and _passes_full_legend_prop_guard(meds[p], cand_c):
             conf = float(np.clip(1.0 - best_de / max(max_de * 2.0, 1e-6), 0.50, 0.99))
-            N.at[pid, "code"] = codes[int(order[0])]
-            N.at[pid, "source_nom"] = "même couleur qu'une unité lue sur la carte"
-            N.at[pid, "confiance"] = round(conf, 2)
+            N.at[p, "code"] = cand_c
+            N.at[p, "source_nom"] = "même couleur qu'une unité lue sur la carte"
+            N.at[p, "confiance"] = round(conf, 2)
     return N
 
 
@@ -1038,7 +1349,7 @@ def analyse_blocks(rgb, model, legend, reader, naming_pkl, ranker_pkl, water_pkl
             l, p = segment(model, sub, tta=tta)
             words = read_text(sub, reader, allow=allow)
             if CODE_READER is not None and "code_lu" not in words:
-                words = reread_codes(sub, words)
+                words = reread_codes(sub, words, vocab=list(legend.index))
             N = name_polygons(sub, l, words, legend, naming_pkl, flt=(p > FAULT_THR).astype(np.uint8),
                               ranker_pkl=ranker_pkl, resplit=RESPLIT_CONFLICTS)
             N = mark_water(sub, l, words, N, water_pkl)
@@ -1134,7 +1445,7 @@ def run(rgb, transform, crs, model, legend, reader, naming_pkl, out_gpkg, tta=Fa
     N = propagate_codes(rgb, lab, N, prop_pkl, legend); log(f"propagation par la couleur ({time.time() - t:.0f} s)")
     ink_prob = infer_ink_prob(model, rgb)
     if ink_prob is not None:
-        N = propagate_codes_ink_masked(rgb, lab, N, ink_prob=ink_prob)
+        N = propagate_codes_ink_masked(rgb, lab, N, ink_prob=ink_prob, legend=legend)
         log(f"propagation filtrée par encre ({time.time() - t:.0f} s)")
     LAST.update(N_prop=N.copy())
     lab, N = merge_same_code(lab, N)
