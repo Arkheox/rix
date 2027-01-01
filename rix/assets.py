@@ -3,6 +3,7 @@
 They are downloaded once from the Hugging Face model repository and cached locally.
 Set RIX_ASSETS to a folder that already contains the files to work fully offline.
 """
+import json
 import os
 
 REPO_ID = os.environ.get("RIX_REPO", "arkheox/rix-model")
@@ -18,10 +19,13 @@ FILES = {
     "water": "water_model.pkl",         # water / outside-the-map regions
     "propagation": "prop_model.pkl",    # colour propagation decision model
 }
+# Short description of the model (version, network settings). Optional: RiX works the same without it.
+# It is also the file Hugging Face looks at to count the downloads of a model.
+CONFIG = "config.json"
 
 
 def fetch_assets(folder=None):
-    """Return {role: local path} for every file in FILES."""
+    """Return {role: local path} for every file in FILES, plus "config" when config.json is available."""
     folder = folder or os.environ.get("RIX_ASSETS")
     if folder:
         out = {k: os.path.join(folder, v) for k, v in FILES.items()}
@@ -30,9 +34,36 @@ def fetch_assets(folder=None):
         missing = [p for p in out.values() if not os.path.exists(p)]
         if missing:
             raise FileNotFoundError(f"missing model files: {missing}")
+        if os.path.exists(os.path.join(folder, CONFIG)):
+            out["config"] = os.path.join(folder, CONFIG)
         return out
-    from huggingface_hub import hf_hub_download
+    from huggingface_hub import hf_hub_download, try_to_load_from_cache
+
+    def cached(name):
+        path = try_to_load_from_cache(REPO_ID, name, revision=REVISION)
+        return path if isinstance(path, str) else None      # None, or a marker meaning "not in the repository"
+
     files = dict(FILES)
     if REVISION.startswith("v0."):                  # releases before v2 keep their weights at the root
         files["weights"] = os.path.basename(files["weights"])
-    return {k: hf_hub_download(REPO_ID, v, revision=REVISION) for k, v in files.items()}
+    downloading = any(cached(v) is None for v in files.values())
+    out = {k: hf_hub_download(REPO_ID, v, revision=REVISION) for k, v in files.items()}
+    config = cached(CONFIG)
+    if config is None and downloading:              # asked once, with the model itself: later runs stay fully offline
+        try:
+            config = hf_hub_download(REPO_ID, CONFIG, revision=REVISION)
+        except Exception:                           # not in this revision, or network lost: the model is complete without it
+            config = None
+    if config:
+        out["config"] = config
+    return out
+
+
+def load_config(assets):
+    """Content of config.json as a dict, or {} when it is missing or unreadable. `assets` comes from fetch_assets()."""
+    try:
+        with open(assets["config"], encoding="utf-8") as fh:
+            config = json.load(fh)
+    except (KeyError, OSError, ValueError):
+        return {}
+    return config if isinstance(config, dict) else {}

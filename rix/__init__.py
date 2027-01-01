@@ -7,4 +7,4 @@ if _HERE not in _sys.path:
 
 __version__ = "0.8.0"
 
-from .assets import fetch_assets  # noqa: E402,F401
+from .assets import fetch_assets, load_config  # noqa: E402,F401

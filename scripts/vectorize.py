@@ -82,6 +82,9 @@ if __name__ == "__main__":
     a = ap.parse_args()
     import torch
     A = rix.fetch_assets(a.assets)
+    cfg = rix.load_config(A)
+    if cfg.get("model_version"):
+        print(f"model: RiX {cfg['model_version']} ({cfg.get('training_run', '?')})")
     with rasterio.open(a.raster) as s:
         rgb = read_rgb(s); tr, crs = s.transform, s.crs
     PL.CODE_READER = CR.Reader(A["code_reader"]); PL.SWATCH_ENC = SM.load_encoder(A["swatch_encoder"])

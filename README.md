@@ -191,7 +191,8 @@ python scripts/vectorize.py my_map.tif my_legend.csv my_map.gpkg --legend-box 12
   (`couleur_hex`). See [`examples/legende_exemple.csv`](examples/legende_exemple.csv).
 - The model files (≈ 100 MB) are downloaded once from
   [Hugging Face](https://huggingface.co/arkheox/rix-model). To work offline, put them in a folder and
-  pass `--assets that_folder`.
+  pass `--assets that_folder`. The first download also fetches a small `config.json` (model version and network
+  settings), which Hugging Face uses to count downloads; RiX works the same without it.
 - `tests/qgis_check.py out.gpkg render.png` checks a GeoPackage with PyQGIS: layers, styles, geometry validity,
   overlaps and rendering.
 
